@@ -6,8 +6,9 @@ load_dotenv()
 
 YANDEX_API_KEY = os.getenv("YANDEX_API_KEY")
 YANDEX_FOLDER_ID = os.getenv("YANDEX_FOLDER_ID")
+YANDEX_PROMPT_ID = os.getenv("YANDEX_PROMPT_ID")
 
-if not YANDEX_API_KEY or not YANDEX_FOLDER_ID:
+if not all([YANDEX_API_KEY, YANDEX_FOLDER_ID, YANDEX_PROMPT_ID]):
     raise ValueError("Не заданы настройки Yandex AI")
 
 client = OpenAI(
@@ -16,13 +17,13 @@ client = OpenAI(
     project=YANDEX_FOLDER_ID,
 )
 
-MODEL_URI = f"gpt://{YANDEX_FOLDER_ID}/aliceai-llm/latest"
 
 def ask_ai(message: str) -> str:
     response = client.responses.create(
-        model=MODEL_URI,
+        prompt={
+            "id": YANDEX_PROMPT_ID,
+        },
         input=message,
-        temperature=0.3,
-        max_output_tokens=1000,
     )
+
     return response.output_text
