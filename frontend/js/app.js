@@ -1,0 +1,1219 @@
+/*
+  Симулятор смены Drivee — логика интерфейса
+*/
+
+(function () {
+  "use strict";
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+
+  const ROUTES = ["start", "orders", "income", "smart", "trip", "summary"];
+  const TITLES = {
+    start: "Drivee — начало смены",
+    orders: "Drivee — лента заказов",
+    income: "Drivee — доходы",
+    smart: "Drivee — смарт-уведомление",
+    trip: "Drivee — поездка",
+    summary: "Drivee — итоги смены",
+  };
+
+  const screens = new Map(
+    $$(".screen").map((screen) => [screen.dataset.screen, screen])
+  );
+
+  const state = {
+    feedLoaded: false,
+    loadingFeed: false,
+    feed: null,
+    orders: [],
+    fatigueSnoozedUntil: 0,
+    fatigueTimer: null,
+    voiceBusy: false,
+    voiceTimer: null,
+    currentRoute: null,
+    activeTrip: null,
+    today: null,
+    smart: {
+      data: null,
+      loading: false,
+      empty: false,
+      expanded: false,
+      expired: false,
+      timeLeft: 6,
+      timer: null,
+    },
+  };
+
+  const rub = new Intl.NumberFormat("ru-RU");
+
+  const els = {
+    startShift: $("#start-shift"),
+    openDetails: $("#open-details"),
+    orderList: $("#order-list"),
+    feedScroll: $("#feed-scroll"),
+    feedEmpty: $("#feed-empty"),
+    feedFoot: $("#feed-foot"),
+    incomeAmount: $("#income-amount"),
+    incomeRides: $("#income-rides"),
+    incomeHours: $("#income-hours"),
+    openSummary: $("#open-summary"),
+    incomeDetails: $("#income-details"),
+    tripPrice: $("#trip-price"),
+    tripRoute: $("#trip-route"),
+    tripPickup: $("#trip-pickup"),
+    tripDuration: $("#trip-duration"),
+    finishTrip: $("#finish-trip"),
+    summaryEarnings: $("#summary-earnings"),
+    summaryRides: $("#summary-rides"),
+    summaryWork: $("#summary-work"),
+    summaryIdle: $("#summary-idle"),
+    summaryAdvice: $("#summary-advice"),
+    closeShift: $("#close-shift"),
+    summaryDetails: $("#summary-details"),
+    smartTitle: $("#smart-title"),
+    smartSubtitle: $("#smart-subtitle"),
+    smartMascot: $("#smart-mascot"),
+    smartBubble: $("#smart-bubble"),
+    smartFound: $("#smart-found"),
+    smartEmpty: $("#smart-empty"),
+    smartPrice: $("#smart-price"),
+    smartRoute: $("#smart-route"),
+    smartPickup: $("#smart-pickup"),
+    smartDuration: $("#smart-duration"),
+    smartTimerText: $("#smart-timer"),
+    smartProgress: $("#smart-progress-fill"),
+    smartAccept: $("#smart-accept"),
+    smartSkip: $("#smart-skip"),
+    smartBid: $("#smart-bid"),
+    smartReset: $("#smart-reset"),
+    smartNote: $("#smart-note"),
+    smartScroll: $("#smart-scroll"),
+    hiddenToggle: $("#hidden-toggle"),
+    hiddenToggleLabel: $("#hidden-toggle-label"),
+    hiddenOrders: $("#hidden-orders"),
+    hiddenOrdersList: $("#hidden-orders-list"),
+    hiddenCollapse: $("#hidden-collapse"),
+    voiceOpenSmart: $("#voice-open-smart"),
+    toast: $("#toast"),
+    detailsOverlay: $("#details-overlay"),
+    voiceOverlay: $("#voice-overlay"),
+    voiceSheet: $(".sheet--voice"),
+    voiceTitle: $("#voice-title"),
+    voiceSub: $("#voice-sub"),
+    voiceState: $("#voice-state"),
+    voiceResult: $("#voice-result"),
+    voiceSaid: $("#voice-said"),
+    voiceAnswerText: $("#voice-answer-text"),
+    voiceMic: $("#voice-mic"),
+    voiceAgain: $("#voice-again"),
+    voiceChips: $("#voice-chips"),
+  };
+
+
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, (char) => {
+      return {
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#039;",
+      }[char];
+    });
+  }
+
+  function formatInteger(value) {
+    return rub.format(value).replace(/\u00A0/g, " ");
+  }
+
+  function formatRating(value) {
+    return Number(value).toFixed(1).replace(".", ",");
+  }
+
+  function formatDistance(meters) {
+    const value = Number(meters);
+    if (!Number.isFinite(value) || value <= 0) return "~— м";
+    if (value < 1000) return `~${Math.round(value)} м`;
+    if (value < 10000) {
+      return `~${(value / 1000).toFixed(1).replace(".", ",")} км`;
+    }
+    return `~${Math.round(value / 1000)} км`;
+  }
+
+  function zoneLabel(zone) {
+    if (zone === "other" || zone === undefined || zone === null || zone === "") {
+      return "Другая зона";
+    }
+    return `Зона ${zone}`;
+  }
+
+  function formatDistancePlain(meters) {
+    return formatDistance(meters).replace(/^~/, "");
+  }
+
+  function formatMinutes(seconds) {
+    const minutes = Math.max(1, Math.round(Number(seconds) / 60));
+    return `${minutes} мин в пути`;
+  }
+
+  function formatHoursMinutes(minutes) {
+    const total = Math.max(0, Math.round(Number(minutes) || 0));
+    const hours = Math.floor(total / 60);
+    const rest = total % 60;
+    return `${hours} ч ${rest} м`;
+  }
+
+  function formatTimer(seconds) {
+    return `00:${String(Math.max(0, Number(seconds))).padStart(2, "0")}`;
+  }
+
+  function pluralOrders(count) {
+    const mod10 = count % 10;
+    const mod100 = count % 100;
+    if (mod10 === 1 && mod100 !== 11) return "заказ";
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "заказа";
+    return "заказов";
+  }
+
+  function parseDate(value) {
+    const match = String(value).match(
+      /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/
+    );
+    if (!match) return new Date(value);
+    return new Date(
+      Number(match[1]),
+      Number(match[2]) - 1,
+      Number(match[3]),
+      Number(match[4]),
+      Number(match[5]),
+      Number(match[6] || 0)
+    );
+  }
+
+
+
+  function renderOrderCard(order, index) {
+    const hasRating = order.rating !== undefined && order.rating !== null;
+    const hasRatingCount =
+      order.ratingCount !== undefined && order.ratingCount !== null;
+    const payment = order.payment || "Перевод";
+
+    const ratingMarkup = hasRating
+      ? `<span class="rating">
+           <svg class="icon" aria-hidden="true"><use href="#i-star"/></svg>${formatRating(
+             order.rating
+           )}${
+          hasRatingCount
+            ? `<span class="rating-count">(${escapeHtml(
+                order.ratingCount
+              )})</span>`
+            : ""
+        }
+         </span>`
+      : "";
+
+    const label = `Взять заказ: ${zoneLabel(order.fromZone)} — ${zoneLabel(
+      order.toZone
+    )}, ${formatInteger(order.passengerPrice)} ₽, ${payment}`;
+
+    return `
+      <li class="order-card" data-order-id="${escapeHtml(order.id)}" style="--i:${Math.min(index, 10)}">
+        <div class="order-main">
+          <div class="order-top">
+            <span class="passenger">${escapeHtml(order.passenger || "Пассажир")}</span>
+            ${ratingMarkup}
+            <span class="order-actual">актуален</span>
+          </div>
+          <div class="order-route">
+            <span>${zoneLabel(order.fromZone)}</span>
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>
+            <span>${zoneLabel(order.toZone)}</span>
+          </div>
+          <div class="order-bottom">
+            <span class="price">${formatInteger(order.passengerPrice)}</span><span class="price__currency">₽</span>
+            <span class="pickup">${formatDistance(order.pickupM)}</span>
+          </div>
+        </div>
+        <button class="order-action" type="button" data-action="accept" aria-label="${escapeHtml(
+          label
+        )}">${escapeHtml(payment)}</button>
+      </li>
+    `;
+  }
+
+  function renderFatigueWarning(fatigue) {
+    const message =
+      fatigue.message ||
+      `Ты работаешь уже ${fatigue.hours || 6} часов!`;
+    const hint = fatigue.hint || "Рядом есть место для отдыха";
+
+    return `
+      <li class="fatigue-warning" id="fatigue-warning">
+        <p class="fatigue-warning__title">Предупреждение!</p>
+        <div class="fatigue-warning__row">
+          <div class="mascot mascot--warning fatigue-warning__mascot" aria-hidden="true"></div>
+          <div class="fatigue-warning__bubble">
+            <strong>${escapeHtml(message)}</strong>
+            <span>${escapeHtml(hint)}</span>
+          </div>
+        </div>
+        <button class="fatigue-warning__snooze" type="button" data-fatigue-snooze>Напомнить позже</button>
+      </li>
+    `;
+  }
+
+  function fatigueIsSnoozed() {
+    return Date.now() < state.fatigueSnoozedUntil;
+  }
+
+  function snoozeFatigue() {
+    const warning = document.getElementById("fatigue-warning");
+    if (warning) {
+      warning.classList.add("is-leaving");
+      window.setTimeout(() => warning.remove(), 240);
+    }
+
+    state.fatigueSnoozedUntil = Date.now() + 60_000;
+    window.clearTimeout(state.fatigueTimer);
+    state.fatigueTimer = window.setTimeout(() => {
+      state.fatigueSnoozedUntil = 0;
+      if (routeFromHash() === "orders" && state.orders.length > 0) {
+        renderFeed();
+      }
+    }, 60_000);
+  }
+
+  function renderFeed() {
+    const feed = state.feed;
+    if (!feed) return;
+
+    const cards = state.orders.map((order, index) =>
+      renderOrderCard(order, index)
+    );
+
+    if (
+      feed.fatigue?.active &&
+      state.orders.length > 0 &&
+      !fatigueIsSnoozed()
+    ) {
+      cards.splice(
+        Math.min(4, cards.length),
+        0,
+        renderFatigueWarning(feed.fatigue)
+      );
+    }
+
+    els.orderList.innerHTML = cards.join("");
+
+    syncFeedEmpty();
+  }
+
+  function syncFeedEmpty() {
+    const isEmpty = state.orders.length === 0;
+    els.feedEmpty.hidden = !isEmpty;
+    els.feedFoot.hidden = isEmpty;
+    if (isEmpty) els.orderList.innerHTML = "";
+  }
+
+  async function loadFeed(options = {}) {
+    if (state.loadingFeed) return;
+    state.loadingFeed = true;
+
+    if (options.reset) {
+      await window.DriveeAPI.resetFeed();
+    }
+
+    try {
+      const feed = await window.DriveeAPI.getFeed();
+      state.feed = feed;
+      state.orders = feed.orders.slice();
+      state.feedLoaded = true;
+      renderFeed();
+    } catch (error) {
+      console.error("Feed loading failed:", error);
+      showToast("Не удалось загрузить ленту заказов");
+    } finally {
+      state.loadingFeed = false;
+    }
+  }
+
+  async function acceptOrder(orderId, button) {
+    const order = state.orders.find((item) => String(item.id) === String(orderId));
+    if (!order || button.disabled) return;
+
+    button.disabled = true;
+    button.classList.add("is-busy");
+    button.textContent = "Берём…";
+
+    try {
+      await window.DriveeAPI.acceptOrder(orderId);
+
+      button.classList.remove("is-busy");
+      button.classList.add("is-accepted");
+      button.textContent = "Принят";
+
+      showToast(
+        `Заказ принят · ${zoneLabel(order.fromZone)} → ${zoneLabel(order.toZone)}`
+      );
+
+      window.setTimeout(() => {
+        if (state.currentRoute === "orders") startTrip(order);
+      }, 650);
+
+      window.setTimeout(() => {
+        const card = button.closest(".order-card");
+        if (!card) return;
+        card.classList.add("is-leaving");
+        window.setTimeout(() => {
+          card.remove();
+          state.orders = state.orders.filter(
+            (item) => String(item.id) !== String(orderId)
+          );
+          syncFeedEmpty();
+        }, 300);
+      }, 620);
+    } catch (error) {
+      console.error("Accept failed:", error);
+      button.disabled = false;
+      button.classList.remove("is-busy");
+      button.textContent = order.payment;
+      showToast("Не получилось принять заказ, попробуйте ещё раз");
+    }
+  }
+
+
+
+  function normalizeTrip(source) {
+    return {
+      id: String(source.id ?? source.orderId ?? ""),
+      price: Number(source.passengerPrice ?? source.price ?? 0),
+      fromZone: source.fromZone,
+      toZone: source.toZone,
+      pickupM: Number(source.pickupM ?? 0),
+      tripDurationS: Number(source.tripDurationS ?? 0),
+    };
+  }
+
+  function renderTrip() {
+    const trip = state.activeTrip;
+    if (!trip) return;
+
+    els.tripPrice.textContent = formatInteger(trip.price);
+    els.tripRoute.textContent = `${zoneLabel(trip.fromZone)} – ${zoneLabel(
+      trip.toZone
+    )}`;
+    els.tripPickup.textContent = formatDistancePlain(trip.pickupM);
+    els.tripDuration.textContent = formatMinutes(trip.tripDurationS);
+  }
+
+  function startTrip(source) {
+    state.activeTrip = normalizeTrip(source);
+    renderTrip();
+    navigate("trip");
+  }
+
+  async function ensureActiveTrip() {
+    if (state.activeTrip) {
+      renderTrip();
+      return state.activeTrip;
+    }
+
+    const smart = await ensureSmartData();
+    if (smart?.notification) {
+      state.activeTrip = normalizeTrip(smart.notification);
+      renderTrip();
+    }
+    return state.activeTrip;
+  }
+
+  function finishTrip() {
+    const trip = state.activeTrip;
+    const price = trip?.price;
+
+    if (trip && state.today) {
+      state.today.earnings += trip.price;
+      state.today.rides += 1;
+      state.today.workMinutes += Math.max(
+        1,
+        Math.round(trip.tripDurationS / 60)
+      );
+      renderShiftNumbers();
+    }
+
+    state.activeTrip = null;
+    navigate("orders");
+    showToast(
+      price
+        ? `Поездка завершена · +${formatInteger(price)} ₽`
+        : "Поездка завершена"
+    );
+  }
+
+  function openSummary() {
+    navigate("summary");
+  }
+
+  function closeShift() {
+    state.activeTrip = null;
+    stopSmartTimer();
+    navigate("start");
+    showToast("Смена закрыта");
+  }
+
+
+
+  let smartRequest = null;
+
+  async function ensureSmartData() {
+    if (state.smart.data) return state.smart.data;
+
+    if (!smartRequest) {
+      smartRequest = window.DriveeAPI.getSmartNotification()
+        .then((data) => {
+          state.smart.data = data;
+          return data;
+        })
+        .catch((error) => {
+          console.error("Smart notification loading failed:", error);
+          showToast("Не удалось загрузить смарт-уведомление");
+          return null;
+        })
+        .finally(() => {
+          smartRequest = null;
+        });
+    }
+
+    return smartRequest;
+  }
+
+  function renderHiddenOrders() {
+    const data = state.smart.data;
+    if (!data) return;
+
+    const hidden = data.hidden || [];
+    els.hiddenToggleLabel.textContent = `Показать ещё ${hidden.length} ${pluralOrders(
+      hidden.length
+    )}`;
+
+    els.hiddenOrdersList.innerHTML = hidden
+      .map(
+        (order) => `
+          <li class="hidden-order">
+            <div class="hidden-order__info">
+              <strong class="hidden-order__price">${formatInteger(order.price)} ₽</strong>
+              <span class="hidden-order__pickup">Подача по прямой ${formatDistancePlain(
+                order.pickupM
+              )}</span>
+            </div>
+            <button class="hidden-order__show" type="button" data-hidden-show="${escapeHtml(
+              order.id
+            )}">Показать</button>
+          </li>
+        `
+      )
+      .join("");
+
+    const expanded = state.smart.expanded;
+    els.hiddenToggle.hidden = expanded || hidden.length === 0;
+    els.hiddenOrders.hidden = !expanded || hidden.length === 0;
+    els.hiddenToggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+  }
+
+  function updateSmartTimer() {
+    const ttl = state.smart.data?.ttlSeconds || 6;
+    const left = Math.max(0, state.smart.timeLeft);
+    els.smartTimerText.textContent = formatTimer(left);
+    els.smartProgress.style.width = `${(left / ttl) * 100}%`;
+  }
+
+  function startSmartTimer() {
+    window.clearInterval(state.smart.timer);
+    state.smart.timer = null;
+
+    const data = state.smart.data;
+    if (!data || state.smart.empty || state.smart.expired) return;
+
+    state.smart.timeLeft = data.ttlSeconds || 6;
+    updateSmartTimer();
+
+    state.smart.timer = window.setInterval(() => {
+      state.smart.timeLeft = Math.max(0, state.smart.timeLeft - 1);
+      updateSmartTimer();
+      if (state.smart.timeLeft === 0) {
+        window.clearInterval(state.smart.timer);
+        state.smart.timer = null;
+        expireSmartNotification();
+      }
+    }, 1000);
+  }
+
+  function expireSmartNotification() {
+    stopSmartTimer();
+    if (routeFromHash() !== "smart" || state.smart.empty) return;
+
+    state.smart.expired = true;
+    if (!overlays.voice.element.hidden) closeOverlay("voice");
+    navigate("orders");
+    showToast("Время вышло — заказ больше недоступен");
+  }
+
+  function stopSmartTimer() {
+    window.clearInterval(state.smart.timer);
+    state.smart.timer = null;
+  }
+
+  function renderSmart() {
+    const data = state.smart.data;
+    if (!data) return;
+
+    const notification = data.notification;
+    const empty = state.smart.empty;
+
+    els.smartTitle.textContent = empty
+      ? "Заказы рядом не найдены"
+      : "Заказы рядом";
+    els.smartSubtitle.hidden = empty;
+    els.smartSubtitle.textContent = `В радиусе ${Math.round(
+      data.radiusM / 1000
+    )} км`;
+
+    els.smartMascot.className = `mascot smart-intro__mascot ${
+      empty ? "mascot--sad" : "mascot--listening"
+    }`;
+    els.smartBubble.textContent = empty
+      ? "Нет заказов по вашим условиям"
+      : "Нашёл выгодный заказ рядом";
+
+    els.smartFound.hidden = empty;
+    els.smartEmpty.hidden = !empty;
+    els.smartNote.hidden = empty;
+
+    if (!empty) {
+      els.smartPrice.textContent = formatInteger(notification.price);
+      els.smartRoute.textContent = `${zoneLabel(notification.fromZone)} – ${zoneLabel(
+        notification.toZone
+      )}`;
+      els.smartPickup.textContent = formatDistancePlain(notification.pickupM);
+      els.smartDuration.textContent = formatMinutes(
+        notification.tripDurationS
+      );
+      els.smartAccept.textContent = `Принять за ${formatInteger(
+        notification.price
+      )} ₽`;
+      els.smartAccept.disabled = false;
+      renderHiddenOrders();
+    } else {
+      els.hiddenToggle.hidden = true;
+      els.hiddenOrders.hidden = true;
+    }
+  }
+
+  function setSmartEmpty(empty) {
+    state.smart.empty = empty;
+    state.smart.expanded = false;
+    renderSmart();
+
+    if (routeFromHash() === "smart") {
+      if (empty) {
+        stopSmartTimer();
+      } else {
+        startSmartTimer();
+      }
+      els.smartScroll.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
+  function toggleHiddenOrders(expanded) {
+    state.smart.expanded = expanded;
+    renderSmart();
+
+    window.requestAnimationFrame(() => {
+      if (expanded) {
+        els.smartScroll.scrollTo({
+          top: els.smartScroll.scrollHeight,
+          behavior: "smooth",
+        });
+      } else {
+        els.smartScroll.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    });
+  }
+
+  async function openSmart(options = {}) {
+    const data = await ensureSmartData();
+    if (!data) return;
+
+    state.smart.empty = Boolean(options.empty);
+    state.smart.expanded = false;
+    state.smart.expired = false;
+    state.smart.timeLeft = data.ttlSeconds || 6;
+    renderSmart();
+
+    navigate("smart");
+    if (state.smart.empty) {
+      stopSmartTimer();
+    } else {
+      startSmartTimer();
+    }
+    showToast("Помощник подобрал заказ рядом");
+  }
+
+  async function acceptSmartOffer() {
+    const notification = state.smart.data?.notification;
+    if (!notification || els.smartAccept.disabled) return;
+
+    els.smartAccept.disabled = true;
+    els.smartAccept.textContent = "Принимаем…";
+
+    try {
+      await window.DriveeAPI.acceptSmartOrder(notification.orderId);
+      stopSmartTimer();
+      showToast(`Заказ принят · ${formatInteger(notification.price)} ₽`);
+      window.setTimeout(() => {
+        if (state.currentRoute === "smart") startTrip(notification);
+      }, 550);
+    } catch (error) {
+      console.error("Smart accept failed:", error);
+      els.smartAccept.disabled = false;
+      els.smartAccept.textContent = `Принять за ${formatInteger(
+        notification.price
+      )} ₽`;
+      showToast("Не получилось принять заказ");
+    }
+  }
+
+  function skipSmartOffer() {
+    state.smart.empty = true;
+    state.smart.expanded = false;
+    stopSmartTimer();
+    renderSmart();
+    showToast("Подходящих заказов больше нет");
+    els.smartScroll.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function resetSmartFilters() {
+    state.smart.empty = false;
+    state.smart.expanded = false;
+    renderSmart();
+    startSmartTimer();
+    showToast("Фильтры сброшены");
+  }
+
+
+
+  function renderShiftNumbers() {
+    const today = state.today;
+    if (!today) return;
+
+    els.incomeAmount.textContent = formatInteger(today.earnings);
+    els.incomeRides.textContent = String(today.rides);
+    els.incomeHours.textContent = formatHoursMinutes(today.workMinutes);
+
+    els.summaryEarnings.textContent = formatInteger(today.earnings);
+    els.summaryRides.textContent = String(today.rides);
+    els.summaryWork.textContent = formatHoursMinutes(today.workMinutes);
+    els.summaryIdle.textContent = formatHoursMinutes(today.idleMinutes);
+    els.summaryAdvice.textContent = today.advice;
+  }
+
+  async function loadShiftSummary() {
+    try {
+      const shift = await window.DriveeAPI.getShift();
+      const start = parseDate(shift.start);
+      const end = parseDate(shift.end);
+      const minutes = Math.max(0, Math.round((end - start) / 60000));
+
+      state.today = {
+        earnings: Number(shift.earnings) || 0,
+        rides: Number(shift.rides) || 0,
+        workMinutes: minutes,
+        idleMinutes: Number(shift.idleMinutes) || 0,
+        advice:
+          shift.aiAdvice ||
+          "Здесь появится персональный совет от ИИ после подключения бэкенда.",
+      };
+
+      renderShiftNumbers();
+    } catch (error) {
+      console.error("Shift loading failed:", error);
+    }
+  }
+
+
+  function routeFromHash() {
+    const route = window.location.hash.replace(/^#\/?/, "");
+    return ROUTES.includes(route) ? route : "start";
+  }
+
+  function applyRoute() {
+    const route = routeFromHash();
+    let tabRoute = route;
+    if (route === "smart" || route === "trip") {
+      tabRoute = "orders";
+    } else if (route === "summary") {
+      tabRoute = "income";
+    }
+
+    if (route === "smart" && state.smart.expired) {
+      navigate("orders");
+      showToast("Время вышло — заказ больше недоступен");
+      return;
+    }
+
+    screens.forEach((screen, name) => {
+      screen.hidden = name !== route;
+    });
+
+    $$(".tab").forEach((tab) => {
+      const isActive = tab.dataset.route === tabRoute;
+      tab.classList.toggle("tab--active", isActive);
+      if (isActive) {
+        tab.setAttribute("aria-current", "page");
+      } else {
+        tab.removeAttribute("aria-current");
+      }
+    });
+
+    if (route === "smart") {
+      if (state.currentRoute !== "smart") {
+        ensureSmartData().then((data) => {
+          if (!data || routeFromHash() !== "smart") return;
+          renderSmart();
+          startSmartTimer();
+        });
+      } else {
+        renderSmart();
+      }
+    } else if (state.currentRoute === "smart") {
+      stopSmartTimer();
+    }
+
+    if (route === "trip") {
+      ensureActiveTrip().then((trip) => {
+        if (!trip || routeFromHash() !== "trip") return;
+        renderTrip();
+      });
+    }
+
+    if (
+      route === "orders" &&
+      state.feed &&
+      state.orders.length > 0 &&
+      state.feed.fatigue?.active &&
+      !fatigueIsSnoozed() &&
+      !document.getElementById("fatigue-warning")
+    ) {
+      renderFeed();
+    }
+
+    state.currentRoute = route;
+    document.title = TITLES[route];
+  }
+
+  function navigate(route) {
+    if (!ROUTES.includes(route)) return;
+    if (routeFromHash() === route) {
+      applyRoute();
+      return;
+    }
+    window.location.hash = route;
+  }
+
+
+
+  let toastTimer = null;
+  let toastHideTimer = null;
+
+  function showToast(message) {
+    window.clearTimeout(toastTimer);
+    window.clearTimeout(toastHideTimer);
+
+    els.toast.textContent = message;
+    els.toast.hidden = false;
+    void els.toast.offsetWidth;
+    els.toast.classList.add("is-visible");
+
+    toastTimer = window.setTimeout(() => {
+      els.toast.classList.remove("is-visible");
+      toastHideTimer = window.setTimeout(() => {
+        if (!els.toast.classList.contains("is-visible")) {
+          els.toast.hidden = true;
+        }
+      }, 220);
+    }, 2400);
+  }
+
+
+
+  const overlays = {
+    details: { element: els.detailsOverlay, opener: null, hideTimer: null },
+    voice: { element: els.voiceOverlay, opener: null, hideTimer: null },
+  };
+
+  function openOverlay(name) {
+    const entry = overlays[name];
+    if (!entry) return;
+    if (!entry.element.hidden && entry.element.classList.contains("is-open")) return;
+
+    entry.opener = document.activeElement;
+    entry.element.hidden = false;
+    void entry.element.offsetWidth;
+    entry.element.classList.add("is-open");
+    window.clearTimeout(entry.hideTimer);
+
+    if (name === "voice") resetVoice();
+
+    window.requestAnimationFrame(() => {
+      const dialog = $('[role="dialog"]', entry.element);
+      if (dialog) dialog.focus({ preventScroll: true });
+    });
+  }
+
+  function closeOverlay(name) {
+    const entry = overlays[name];
+    if (!entry || entry.element.hidden) return;
+
+    entry.element.classList.remove("is-open");
+    if (name === "voice") resetVoice();
+
+    window.clearTimeout(entry.hideTimer);
+    entry.hideTimer = window.setTimeout(() => {
+      entry.element.hidden = true;
+      if (entry.opener && entry.opener.isConnected) {
+        entry.opener.focus({ preventScroll: true });
+      }
+    }, 340);
+  }
+
+  function closeTopOverlay() {
+    if (!overlays.voice.element.hidden) {
+      closeOverlay("voice");
+      return true;
+    }
+    if (!overlays.details.element.hidden) {
+      closeOverlay("details");
+      return true;
+    }
+    return false;
+  }
+
+  function trapFocus(event) {
+    if (event.key !== "Tab") return;
+    const overlay = event.currentTarget;
+    const focusable = $$(
+      'button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+      overlay
+    ).filter((element) => !element.hidden);
+
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const dialog = $('[role="dialog"]', overlay);
+
+    if (document.activeElement === dialog) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+      return;
+    }
+
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+
+
+  function resetVoice() {
+    window.clearTimeout(state.voiceTimer);
+    state.voiceBusy = false;
+    if (!els.voiceSheet) return;
+
+    els.voiceSheet.classList.remove("is-listening", "has-result");
+    els.voiceTitle.textContent = "Скажите команду";
+    els.voiceSub.textContent =
+      "Демо-режим: распознавание и ИИ подключим на следующем этапе.";
+    els.voiceState.textContent = "Нажмите на микрофон";
+    els.voiceResult.hidden = true;
+    els.voiceOpenSmart.hidden = true;
+    els.voiceSaid.textContent = "";
+    els.voiceAnswerText.textContent = "";
+  }
+
+  function startVoice(command) {
+    if (state.voiceBusy) return;
+
+    const chosen = command || "Сколько я заработал?";
+    state.voiceBusy = true;
+
+    els.voiceResult.hidden = true;
+    els.voiceOpenSmart.hidden = true;
+    els.voiceSheet.classList.remove("has-result");
+    els.voiceSheet.classList.add("is-listening");
+    els.voiceTitle.textContent = "Слушаю…";
+    els.voiceSub.textContent =
+      "Говорите — это демо, звук никуда не отправляется.";
+    els.voiceState.textContent = "Слушаю ваш голос";
+    els.voiceSaid.textContent = `«${chosen}»`;
+
+    const answerPromise = window.DriveeAPI.askAssistant(chosen);
+
+    window.clearTimeout(state.voiceTimer);
+    state.voiceTimer = window.setTimeout(async () => {
+      let answer;
+      try {
+        answer = await answerPromise;
+      } catch (error) {
+        answer = { text: "Не получилось ответить. Попробуйте ещё раз." };
+      }
+
+      if (overlays.voice.element.hidden) return;
+
+      els.voiceSheet.classList.remove("is-listening");
+      els.voiceSheet.classList.add("has-result");
+      els.voiceTitle.textContent = "Готово";
+      els.voiceSub.textContent =
+        "Это демо-ответ. Настоящее распознавание — следующий этап.";
+      els.voiceState.textContent = "Команда распознана";
+      els.voiceAnswerText.textContent = answer.text;
+      els.voiceOpenSmart.hidden = answer.intent !== "filter";
+      els.voiceResult.hidden = false;
+      state.voiceBusy = false;
+    }, 1450);
+  }
+
+
+
+  function bindEvents() {
+    if (els.startShift) {
+      els.startShift.addEventListener("click", async () => {
+        els.startShift.disabled = true;
+        state.activeTrip = null;
+        state.smart.expired = false;
+        state.fatigueSnoozedUntil = 0;
+        window.clearTimeout(state.fatigueTimer);
+        navigate("orders");
+        showToast("Смена начата · лента заказов");
+        await Promise.all([loadFeed({ reset: true }), loadShiftSummary()]);
+        window.setTimeout(() => {
+          els.startShift.disabled = false;
+        }, 400);
+      });
+    }
+
+    if (els.openDetails) {
+      els.openDetails.addEventListener("click", () => openOverlay("details"));
+    }
+
+    if (els.orderList) {
+      els.orderList.addEventListener("click", (event) => {
+        if (event.target.closest("[data-fatigue-snooze]")) {
+          snoozeFatigue();
+        }
+      });
+    }
+
+    if (els.finishTrip) {
+      els.finishTrip.addEventListener("click", finishTrip);
+    }
+
+    if (els.openSummary) {
+      els.openSummary.addEventListener("click", openSummary);
+    }
+
+    if (els.closeShift) {
+      els.closeShift.addEventListener("click", closeShift);
+    }
+
+    if (els.incomeDetails) {
+      els.incomeDetails.addEventListener("click", () => {
+        showToast("Подробности появятся позже");
+      });
+    }
+
+    if (els.summaryDetails) {
+      els.summaryDetails.addEventListener("click", () => {
+        showToast("Подробности появятся позже");
+      });
+    }
+
+    document.addEventListener("click", (event) => {
+      const routeButton = event.target.closest("[data-route]");
+      if (routeButton) {
+        navigate(routeButton.dataset.route);
+        return;
+      }
+
+      const closeButton = event.target.closest("[data-close]");
+      if (closeButton) {
+        closeOverlay(closeButton.dataset.close);
+        return;
+      }
+
+      const acceptButton = event.target.closest('[data-action="accept"]');
+      if (acceptButton) {
+        const card = acceptButton.closest(".order-card");
+        if (card) acceptOrder(card.dataset.orderId, acceptButton);
+      }
+    });
+
+    ["open-voice", "open-voice-income", "open-voice-smart", "open-voice-trip", "open-voice-summary"].forEach((id) => {
+      const button = document.getElementById(id);
+      if (button) {
+        button.addEventListener("click", () => openOverlay("voice"));
+      }
+    });
+
+    if (els.voiceMic) {
+      els.voiceMic.addEventListener("click", () => {
+        if (els.voiceSheet.classList.contains("has-result")) resetVoice();
+        startVoice();
+      });
+    }
+
+    if (els.voiceAgain) {
+      els.voiceAgain.addEventListener("click", () => {
+        resetVoice();
+        startVoice();
+      });
+    }
+
+    if (els.voiceChips) {
+      els.voiceChips.addEventListener("click", (event) => {
+        const chip = event.target.closest("[data-command]");
+        if (chip) startVoice(chip.dataset.command);
+      });
+    }
+
+    if (els.voiceOpenSmart) {
+      els.voiceOpenSmart.addEventListener("click", () => {
+        closeOverlay("voice");
+        window.setTimeout(() => openSmart(), 320);
+      });
+    }
+
+    if (els.smartAccept) {
+      els.smartAccept.addEventListener("click", acceptSmartOffer);
+    }
+
+    if (els.smartSkip) {
+      els.smartSkip.addEventListener("click", skipSmartOffer);
+    }
+
+    if (els.smartBid) {
+      els.smartBid.addEventListener("click", () => {
+        showToast("Своя цена появится на следующем этапе");
+      });
+    }
+
+    if (els.smartReset) {
+      els.smartReset.addEventListener("click", resetSmartFilters);
+    }
+
+    if (els.hiddenToggle) {
+      els.hiddenToggle.addEventListener("click", () => {
+        toggleHiddenOrders(true);
+      });
+    }
+
+    if (els.hiddenCollapse) {
+      els.hiddenCollapse.addEventListener("click", () => {
+        toggleHiddenOrders(false);
+      });
+    }
+
+    if (els.hiddenOrdersList) {
+      els.hiddenOrdersList.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-hidden-show]");
+        if (!button) return;
+        const order = state.smart.data?.hidden?.find(
+          (item) => String(item.id) === String(button.dataset.hiddenShow)
+        );
+        if (order) {
+          showToast(
+            `Показан заказ · ${formatInteger(order.price)} ₽ · ${formatDistancePlain(
+              order.pickupM
+            )}`
+          );
+        }
+      });
+    }
+
+    Object.values(overlays).forEach((entry) => {
+      entry.element.addEventListener("keydown", trapFocus);
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeTopOverlay();
+    });
+
+    window.addEventListener("hashchange", applyRoute);
+  }
+
+
+  function readPreviewParams() {
+    const params = new URLSearchParams(window.location.search);
+    const requestedScreen = params.get("screen");
+
+    if (ROUTES.includes(requestedScreen)) {
+      const nextUrl = `${window.location.pathname}${window.location.search}#${requestedScreen}`;
+      window.history.replaceState(null, "", nextUrl);
+    }
+
+    const modal = params.get("modal");
+    if (modal === "details" || modal === "voice") {
+      window.setTimeout(() => openOverlay(modal), 320);
+    }
+
+    const smartMode = params.get("smart");
+    if (smartMode === "empty" || smartMode === "expanded") {
+      window.setTimeout(async () => {
+        const data = await ensureSmartData();
+        if (!data) return;
+
+        if (routeFromHash() !== "smart") navigate("smart");
+
+        state.smart.empty = smartMode === "empty";
+        state.smart.expanded = smartMode === "expanded";
+        renderSmart();
+
+        if (state.smart.empty) {
+          stopSmartTimer();
+        } else {
+          startSmartTimer();
+        }
+
+        if (state.smart.expanded) {
+          window.requestAnimationFrame(() => {
+            els.smartScroll.scrollTo({
+              top: els.smartScroll.scrollHeight,
+              behavior: "auto",
+            });
+          });
+        }
+      }, 360);
+    }
+  }
+
+  function init() {
+    if (!window.location.hash) {
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${window.location.search}#start`
+      );
+    }
+
+    bindEvents();
+    applyRoute();
+    readPreviewParams();
+    loadShiftSummary();
+    loadFeed();
+  }
+
+  init();
+})();

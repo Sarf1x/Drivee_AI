@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Drivee — интерактивный прототип смены водителя: лента заказов, смарт-уведомление, поездка, доходы, итоги смены и голосовой помощник.">
+  <title>Drivee — начало смены</title>
+  <link rel="stylesheet" href="css/fonts.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2396EA27'/%3E%3Crect x='10' y='18' width='44' height='30' rx='9' fill='%23121112'/%3E%3Ccircle cx='24' cy='33' r='7' fill='%23F2FFA6'/%3E%3Ccircle cx='42' cy='33' r='7' fill='%23F2FFA6'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+  <svg class="svg-defs" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-list" viewBox="0 0 24 24">
+        <circle cx="4" cy="6" r="1.7" fill="currentColor"/>
+        <circle cx="4" cy="12" r="1.7" fill="currentColor"/>
+        <circle cx="4" cy="18" r="1.7" fill="currentColor"/>
+        <path d="M8.5 6h11M8.5 12h11M8.5 18h11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </symbol>
+      <symbol id="i-cash" viewBox="0 0 24 24">
+        <rect x="2.5" y="6" width="19" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/>
+        <circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/>
+        <path d="M6 9v6M18 9v6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+      </symbol>
+      <symbol id="i-mic" viewBox="0 0 24 24">
+        <rect x="9" y="2.8" width="6" height="11.2" rx="3" fill="currentColor"/>
+        <path d="M5.8 11a6.2 6.2 0 0 0 12.4 0M12 17.2V21M9 21h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </symbol>
+      <symbol id="i-close" viewBox="0 0 24 24">
+        <path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </symbol>
+      <symbol id="i-star" viewBox="0 0 24 24">
+        <path d="m12 2.6 2.8 5.9 6.4.9-4.7 4.6 1.2 6.5-5.7-3.1-5.7 3.1 1.2-6.5L2.8 9.4l6.4-.9L12 2.6Z" fill="currentColor"/>
+      </symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24">
+        <path d="M4 12h14m0 0-5-5m5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24">
+        <path d="M5 20V10M12 20V4M19 20v-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="m5 12.5 4.6 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="i-info" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/>
+        <path d="M12 10.8V17M12 7.4v.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+      </symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24">
+        <path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <main class="phone" id="app">
+
+    <!-- ЭКРАН 1. НАЧАЛО СМЕНЫ -->
+    <section class="screen screen--start" id="screen-start" data-screen="start" aria-labelledby="start-title">
+      <div class="start">
+        <header class="start__head">
+          <h1 class="start__title" id="start-title">Начало смены</h1>
+        </header>
+
+        <p class="start__hint">Готов к работе? Начни смену, когда удобно</p>
+
+        <div class="start__stage">
+          <div class="mascot mascot--hello" role="img" aria-label="Маскот Drivee приветствует водителя"></div>
+        </div>
+
+        <div class="start__actions">
+          <button class="btn btn--primary" type="button" id="start-shift">Начать смену</button>
+          <button class="btn btn--secondary" type="button" id="open-details">Подробности</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ЭКРАН 2. ЛЕНТА ЗАКАЗОВ -->
+    <section class="screen screen--orders" id="screen-orders" data-screen="orders" aria-labelledby="feed-title" hidden>
+      <header class="feed-head">
+        <div class="mascot mascot--waiting feed-head__mascot" aria-hidden="true"></div>
+        <div class="feed-bubble" id="feed-title">
+          <span>Лента предложений</span>
+        </div>
+      </header>
+
+      <div class="feed-scroll" id="feed-scroll">
+        <ul class="order-list" id="order-list" aria-label="Доступные заказы"></ul>
+
+        <div class="feed-empty" id="feed-empty" hidden>
+          <div class="feed-empty__icon"><svg class="icon"><use href="#i-check"/></svg></div>
+          <p class="feed-empty__title">Пока всё разобрали</p>
+          <p class="feed-empty__text">Новые заказы появятся здесь автоматически. Можно вернуться к началу смены.</p>
+          <button class="btn btn--secondary btn--sm" type="button" data-route="start">В начало смены</button>
+        </div>
+
+        <div class="feed-foot" id="feed-foot">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span>Лента обновляется каждые несколько секунд</span>
+        </div>
+      </div>
+
+      <nav class="tabbar" aria-label="Основная навигация">
+        <button class="tab tab--active" type="button" data-route="orders" aria-current="page">
+          <svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>
+          <span>Заказы</span>
+        </button>
+        <button class="tab-mic" type="button" id="open-voice" aria-label="Открыть голосового помощника">
+          <svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg>
+        </button>
+        <button class="tab" type="button" data-route="income">
+          <svg class="icon" aria-hidden="true"><use href="#i-cash"/></svg>
+          <span>Доходы</span>
+        </button>
+      </nav>
+    </section>
+
+    <!-- ЭКРАН 3. СМАРТ-УВЕДОМЛЕНИЕ -->
+    <section class="screen screen--smart" id="screen-smart" data-screen="smart" aria-labelledby="smart-title" hidden>
+      <div class="smart-map map-surface" aria-hidden="true"></div>
+
+      <div class="smart-panel" id="smart-panel">
+        <div class="smart-panel__scroll" id="smart-scroll">
+          <header class="smart-head">
+            <h1 class="smart-title" id="smart-title">Заказы рядом</h1>
+            <p class="smart-subtitle" id="smart-subtitle">В радиусе 3 км</p>
+          </header>
+
+          <div class="smart-intro">
+            <div class="mascot mascot--listening smart-intro__mascot" id="smart-mascot" aria-hidden="true"></div>
+            <div class="smart-bubble" id="smart-bubble">Нашёл выгодный заказ рядом</div>
+          </div>
+
+          <div class="smart-found" id="smart-found">
+            <article class="smart-offer" aria-label="Выгодный заказ">
+              <div class="smart-offer__top">
+                <p class="smart-offer__price"><span id="smart-price">450</span><span class="smart-offer__currency">₽</span></p>
+                <span class="smart-badge">Выгодно</span>
+              </div>
+              <p class="smart-offer__route" id="smart-route">Зона 37 – зона 42</p>
+              <div class="smart-offer__stats">
+                <span class="smart-offer__pickup" id="smart-pickup">710 м</span>
+                <span class="smart-offer__duration" id="smart-duration">12 мин в пути</span>
+                <span class="smart-offer__timer" id="smart-timer">00:06</span>
+              </div>
+              <div class="smart-progress" aria-hidden="true"><span id="smart-progress-fill"></span></div>
+              <div class="smart-offer__actions">
+                <button class="btn btn--primary" type="button" id="smart-accept">Принять за 450 ₽</button>
+                <button class="btn btn--ghost" type="button" id="smart-skip">Пропустить</button>
+              </div>
+              <button class="btn btn--primary smart-offer__bid" type="button" id="smart-bid">Предложите свою цену</button>
+            </article>
+
+            <button class="hidden-toggle" type="button" id="hidden-toggle" aria-expanded="false" aria-controls="hidden-orders">
+              <span id="hidden-toggle-label">Показать ещё 3 заказа</span>
+              <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>
+            </button>
+
+            <section class="hidden-orders" id="hidden-orders" aria-label="Скрытые заказы" hidden>
+              <header class="hidden-orders__head">
+                <h2>скрытые заказы</h2>
+                <p>не подходят под ваши условия</p>
+              </header>
+              <ul class="hidden-orders__list" id="hidden-orders-list"></ul>
+              <button class="hidden-collapse" type="button" id="hidden-collapse">Свернуть</button>
+            </section>
+          </div>
+
+          <div class="smart-empty" id="smart-empty" hidden>
+            <div class="smart-empty__card">
+              <button class="btn btn--primary smart-reset" type="button" id="smart-reset">Сбросить фильтры</button>
+            </div>
+          </div>
+
+          <p class="smart-note" id="smart-note">Помощник фильтрует остальные предложения</p>
+        </div>
+
+        <nav class="tabbar" aria-label="Основная навигация">
+          <button class="tab tab--active" type="button" data-route="orders" aria-current="page">
+            <svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>
+            <span>Заказы</span>
+          </button>
+          <button class="tab-mic" type="button" id="open-voice-smart" aria-label="Открыть голосового помощника">
+            <svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg>
+          </button>
+          <button class="tab" type="button" data-route="income">
+            <svg class="icon" aria-hidden="true"><use href="#i-cash"/></svg>
+            <span>Доходы</span>
+          </button>
+        </nav>
+      </div>
+    </section>
+
+    <!-- ЭКРАН 4. ПОЕЗДКА -->
+    <section class="screen screen--trip" id="screen-trip" data-screen="trip" aria-labelledby="trip-title" hidden>
+      <div class="trip-map map-surface" aria-hidden="true"></div>
+
+      <div class="trip-panel">
+        <div class="trip-panel__scroll">
+          <h1 class="trip-title" id="trip-title">Заказ выполняется</h1>
+
+          <div class="trip-intro">
+            <div class="mascot mascot--waiting trip-intro__mascot" aria-hidden="true"></div>
+            <div class="trip-bubble">Вы в поездке. Не отвлекаю, продолжу после заказа</div>
+          </div>
+
+          <article class="trip-card" aria-label="Текущая поездка">
+            <p class="trip-price"><span id="trip-price">450</span><span class="trip-price__currency">₽</span></p>
+            <p class="trip-route" id="trip-route">Зона 37 – Зона 42</p>
+            <div class="trip-stats">
+              <span id="trip-pickup">710 м</span>
+              <span id="trip-duration">12 мин в пути</span>
+            </div>
+
+            <div class="trip-hold">
+              <span>Новые предложения<br>появятся после поездки</span>
+            </div>
+
+            <button class="btn btn--primary trip-finish" type="button" id="finish-trip">Завершить поездку</button>
+          </article>
+        </div>
+
+        <nav class="tabbar" aria-label="Основная навигация">
+          <button class="tab tab--active" type="button" data-route="orders" aria-current="page">
+            <svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>
+            <span>Заказы</span>
+          </button>
+          <button class="tab-mic" type="button" id="open-voice-trip" aria-label="Открыть голосового помощника">
+            <svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg>
+          </button>
+          <button class="tab" type="button" data-route="income">
+            <svg class="icon" aria-hidden="true"><use href="#i-cash"/></svg>
+            <span>Доходы</span>
+          </button>
+        </nav>
+      </div>
+    </section>
+
+    <!-- ЭКРАН 5. ДОХОДЫ / ИНФОРМАЦИЯ О ВОДИТЕЛЕ -->
+    <section class="screen screen--income" id="screen-income" data-screen="income" aria-labelledby="income-title" hidden>
+      <div class="income-map map-surface" aria-hidden="true"></div>
+
+      <div class="income-panel">
+        <div class="income-panel__scroll">
+          <h1 class="income-title" id="income-title">Информация о вас</h1>
+
+          <div class="income-intro">
+            <div class="mascot mascot--waiting income-intro__mascot" aria-hidden="true"></div>
+            <div class="income-bubble">Ваши заказы и заработок за время смены</div>
+          </div>
+
+          <section class="income-hero" aria-label="Баланс за сегодня">
+            <p class="income-hero__label">Баланс за сегодня</p>
+            <p class="income-hero__value"><span id="income-amount">7 330</span><span class="income-hero__currency">₽</span></p>
+          </section>
+
+          <div class="income-stats">
+            <div class="income-stat">
+              <span>Поездок сегодня</span>
+              <strong id="income-rides">19</strong>
+            </div>
+            <div class="income-stat">
+              <span>Время на линии</span>
+              <strong id="income-hours">8 ч 29 м</strong>
+            </div>
+          </div>
+
+          <div class="income-actions">
+            <button class="btn btn--secondary btn--danger-text" type="button" id="open-summary">Перейти к итогам</button>
+            <button class="btn btn--secondary" type="button" id="income-details">Подробности</button>
+          </div>
+        </div>
+
+        <nav class="tabbar" aria-label="Основная навигация">
+          <button class="tab" type="button" data-route="orders">
+            <svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>
+            <span>Заказы</span>
+          </button>
+          <button class="tab-mic" type="button" id="open-voice-income" aria-label="Открыть голосового помощника">
+            <svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg>
+          </button>
+          <button class="tab tab--active" type="button" data-route="income" aria-current="page">
+            <svg class="icon" aria-hidden="true"><use href="#i-cash"/></svg>
+            <span>Доходы</span>
+          </button>
+        </nav>
+      </div>
+    </section>
+
+    <!-- ЭКРАН 6. ИТОГИ СМЕНЫ -->
+    <section class="screen screen--summary" id="screen-summary" data-screen="summary" aria-labelledby="summary-title" hidden>
+      <div class="summary-scroll">
+        <header class="summary-head">
+          <div class="mascot mascot--ura summary-head__mascot" aria-hidden="true"></div>
+          <div class="summary-head__text">
+            <h1 class="summary-title" id="summary-title">Итоги смены</h1>
+            <div class="summary-bubble">Смена закончилась! Мы молодцы!</div>
+          </div>
+        </header>
+
+        <div class="summary-list">
+          <article class="summary-card summary-card--money">
+            <span>Заработано за смену</span>
+            <strong><span id="summary-earnings">7 330</span> ₽</strong>
+          </article>
+          <article class="summary-card">
+            <span>Количество поездок</span>
+            <strong id="summary-rides">19</strong>
+          </article>
+          <article class="summary-card">
+            <span>Время работы</span>
+            <strong id="summary-work">8 ч 29 м.</strong>
+          </article>
+          <article class="summary-card">
+            <span>Время простоя</span>
+            <strong id="summary-idle">4 ч 52 м.</strong>
+          </article>
+          <article class="summary-card summary-card--advice">
+            <span>Мой совет</span>
+            <p id="summary-advice">Смена получилась стабильной. В следующий раз начинайте с зоны 37 — там было больше всего заказов.</p>
+          </article>
+        </div>
+
+        <div class="summary-actions">
+          <button class="btn btn--secondary btn--danger-text" type="button" id="close-shift">Закрыть смену</button>
+          <button class="btn btn--secondary" type="button" id="summary-details">Подробности</button>
+        </div>
+      </div>
+
+      <nav class="tabbar" aria-label="Основная навигация">
+        <button class="tab" type="button" data-route="orders">
+          <svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>
+          <span>Заказы</span>
+        </button>
+        <button class="tab-mic" type="button" id="open-voice-summary" aria-label="Открыть голосового помощника">
+          <svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg>
+        </button>
+        <button class="tab tab--active" type="button" data-route="income" aria-current="page">
+          <svg class="icon" aria-hidden="true"><use href="#i-cash"/></svg>
+          <span>Доходы</span>
+        </button>
+      </nav>
+    </section>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+    <!-- ШТОРКА «ПОДРОБНОСТИ» -->
+    <div class="overlay" id="details-overlay" hidden>
+      <div class="overlay__backdrop" data-close="details"></div>
+      <section class="sheet sheet--details" role="dialog" aria-modal="true" aria-labelledby="details-title" tabindex="-1">
+        <div class="sheet__handle" aria-hidden="true"></div>
+        <button class="sheet__close" type="button" data-close="details" aria-label="Закрыть">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+        </button>
+
+        <p class="eyebrow">Drivee</p>
+        <h2 class="sheet__title" id="details-title">О прототипе</h2>
+        <p class="sheet__lead">Демо смены водителя по макету. Заказы и итоги — из данных кейса, карта и часть полей пока заглушки.</p>
+
+        <div class="details-facts">
+          <span>Смена 63353</span>
+          <span>Водитель 486</span>
+          <span>01.12.2025</span>
+        </div>
+
+        <button class="btn btn--primary" type="button" data-close="details">Понятно</button>
+      </section>
+    </div>
+
+    <!-- ШТОРКА ГОЛОСОВОГО ПОМОЩНИКА -->
+    <div class="overlay" id="voice-overlay" hidden>
+      <div class="overlay__backdrop" data-close="voice"></div>
+      <section class="sheet sheet--voice" role="dialog" aria-modal="true" aria-labelledby="voice-title" tabindex="-1">
+        <div class="sheet__handle" aria-hidden="true"></div>
+        <button class="sheet__close" type="button" data-close="voice" aria-label="Закрыть">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+        </button>
+
+        <div class="voice-body" id="voice-body">
+          <p class="eyebrow">Голосовой помощник</p>
+          <h2 class="sheet__title" id="voice-title">Скажите команду</h2>
+          <p class="voice-sub" id="voice-sub">Демо-режим: распознавание и ИИ подключим на следующем этапе.</p>
+
+          <div class="voice-stage" id="voice-stage">
+            <span class="voice-ring voice-ring--one" aria-hidden="true"></span>
+            <span class="voice-ring voice-ring--two" aria-hidden="true"></span>
+            <span class="voice-ring voice-ring--three" aria-hidden="true"></span>
+            <button class="voice-mic" type="button" id="voice-mic" aria-label="Начать говорить">
+              <svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg>
+            </button>
+          </div>
+
+          <p class="voice-state" id="voice-state" aria-live="polite">Нажмите на микрофон</p>
+
+          <div class="voice-chips" id="voice-chips">
+            <button class="chip" type="button" data-command="Сколько я заработал?">Сколько я заработал?</button>
+            <button class="chip" type="button" data-command="Где больше заказов?">Где больше заказов?</button>
+            <button class="chip" type="button" data-command="Только от 300 рублей">Только от 300 ₽</button>
+            <button class="chip" type="button" data-command="Не дальше 3 км">Не дальше 3 км</button>
+          </div>
+
+          <div class="voice-result" id="voice-result" hidden>
+            <p class="voice-result__said"><span>Вы:</span> <span id="voice-said"></span></p>
+            <div class="voice-answer">
+              <span class="voice-answer__avatar" aria-hidden="true">ee</span>
+              <p id="voice-answer-text"></p>
+            </div>
+            <button class="btn btn--primary voice-smart" type="button" id="voice-open-smart" hidden>Показать заказ рядом</button>
+            <button class="voice-again" type="button" id="voice-again">Спросить ещё раз</button>
+          </div>
+
+          <p class="voice-note">Голос, ИИ и запись в <code>log.csv</code> — следующий этап.</p>
+        </div>
+      </section>
+    </div>
+
+  </main>
+
+  <script src="js/data.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
