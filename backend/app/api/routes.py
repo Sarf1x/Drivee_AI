@@ -1,3 +1,4 @@
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
@@ -25,7 +26,7 @@ def send_message(request: AssistantRequest):
             status="success"
         )
 
-    except Exception as error:
+    except Exception:
         raise HTTPException(
             status_code=500,
             detail="Не удалось получить ответ от ИИ-помощника"
