@@ -133,34 +133,21 @@ def ask_ai(message: str) -> str:
         max_retries=0,
     )
     model = model_uri or f"gpt://{folder_id}/yandexgpt-5.1"
-    request: dict[str, Any] = {
-        "input": str(message).strip(),
-        "temperature": 0.3,
-        "max_output_tokens": 900,
-    }
+    user_input = str(message).strip()
     if prompt_id:
-        # Keep the configured AI Studio prompt as the primary path. Saved
-        # configurations are still supported, but Yandex recommends migrating
-        # them to explicit request settings; retry with the same Yandex model
-        # if the saved configuration is missing, invalid, or no longer available.
-        try:
-            response = client.responses.create(prompt={"id": prompt_id}, **request)
-        except Exception:
-            logger.exception("Yandex AI saved prompt request failed; retrying with explicit model instructions")
-            response = client.responses.create(
-                model=model,
-                instructions=(
-                    "Ты — Drivee AI, интеллектуальный помощник водителя такси. "
-                    "Отвечай на русском языке, кратко и по делу. "
-                    "Используй только предоставленные данные приложения, не выдумывай "
-                    "заказы, цены, маршруты, доходы или действия. Если данных не хватает, "
-                    "честно сообщи об этом. Команды управления заказами не объявляй выполненными "
-                    "без подтверждения симулятора."
-                ),
-                **request,
-            )
+        # Match the exact request shape that was verified in Drivee_AI_Backend_Test.ipynb.
+        # In particular, do not override Prompt settings with temperature or token limits.
+        response = client.responses.create(
+            prompt={"id": prompt_id},
+            input=user_input,
+        )
     else:
-        response = client.responses.create(model=model, **request)
+        response = client.responses.create(
+            model=model,
+            input=user_input,
+            temperature=0.3,
+            max_output_tokens=900,
+        )
 
     answer = getattr(response, "output_text", None)
 
