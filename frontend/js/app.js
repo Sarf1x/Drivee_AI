@@ -347,6 +347,7 @@
             state.smart.expired = false;
           }
           state.smart.data = smart;
+          state.smart.empty = false;
           if (state.currentRoute !== "trip") {
             announceRecommendation(smart.notification);
             if (state.currentRoute === "orders" && !state.smart.displayedIds.has(smartEventId)) {
@@ -354,6 +355,18 @@
               await openSmart();
             }
           }
+        } else if (state.smart.data?.notification) {
+          state.smart.data = smart;
+          state.smart.currentId = null;
+          state.smart.empty = true;
+          state.smart.expired = true;
+          stopSmartTimer();
+          if (state.currentRoute === "smart") {
+            navigate("orders");
+            showToast("Время предложения истекло");
+          }
+        } else {
+          state.smart.data = smart;
         }
       } catch (error) {
         window.clearInterval(state.simulationTimer);
@@ -716,7 +729,7 @@
     const data = await ensureSmartData();
     if (!data) return;
 
-    state.smart.empty = Boolean(options.empty);
+    state.smart.empty = Boolean(options.empty || !data.notification);
     state.smart.expanded = false;
     state.smart.expired = false;
     state.smart.timeLeft = data.ttlSeconds || 6;
@@ -728,7 +741,7 @@
     } else {
       startSmartTimer();
     }
-    showToast("Помощник подобрал заказ рядом");
+    showToast(state.smart.empty ? "Подходящих предложений сейчас нет" : "Помощник подобрал заказ рядом");
   }
 
   async function acceptSmartOffer() {
