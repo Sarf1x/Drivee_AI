@@ -348,14 +348,30 @@ def simulator_command(payload: CommandRequest, http_request: Request):
         if result.pop("needs_ai", False):
             _check_ai_rate_limit(http_request)
             try:
-                parsed = interpret_driver_command(payload.text)
-                canonical = _canonical_driver_command(parsed)
-                if canonical:
-                    action = simulator.command(canonical, payload.real_ts, record_event=False)
-                    if action.get("intent") != "info":
-                        result.update(action)
-                        result.pop("needs_ai", None)
-                        result["aiPowered"] = True
+                # Route conversational questions directly through the saved
+                # Yandex AI Studio prompt, matching the successful notebook path.
+                action_words = (
+                    "прими", "принять", "бери", "возьми", "согласен",
+                    "пропусти", "пропустить", "отклон", "не брать",
+                    "ставк", "поставь", "минимальн", "не дешевле",
+                    "подач", "расстояни", "исключи", "не ездить",
+                    "сбрось фильтр", "убери фильтр", "в область"
+                )
+                looks_like_action = any(
+                    word in payload.text.casefold() for word in action_words
+                )
+                if looks_like_action:
+                    parsed = interpret_driver_command(payload.text)
+                    canonical = _canonical_driver_command(parsed)
+                    if canonical:
+                        action = simulator.command(canonical, payload.real_ts, record_event=False)
+                        if action.get("intent") != "info":
+                            result.update(action)
+                            result.pop("needs_ai", None)
+                            result["aiPowered"] = True
+                        else:
+                            result["text"] = ask_ai(_build_driver_ai_input(payload.text))
+                            result["aiPowered"] = True
                     else:
                         result["text"] = ask_ai(_build_driver_ai_input(payload.text))
                         result["aiPowered"] = True
