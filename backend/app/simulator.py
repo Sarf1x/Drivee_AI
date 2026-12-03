@@ -361,7 +361,11 @@ class ShiftSimulator:
             shift_time = self.clock.strftime("%Y-%m-%d %H:%M:%S") if self.clock else ""
             self._append(shift_time, "driver", order_id, "command", bid, text, real_ts or now)
             self._append(shift_time, "assistant", order_id, "info", bid, answer, datetime.now().isoformat(timespec="milliseconds"))
-        return {"intent": intent, "text": answer, "preferences": self.preferences.copy(), "latencyMs": round((time.perf_counter() - started) * 1000, 2)}
+            if intent in {"accept", "skip", "bid"} and order_id:
+                self._append(shift_time, "driver", order_id, intent, bid, answer, real_ts or now)
+                if intent in {"accept", "skip"}:
+                    self.recommended_orders.add(order_id)
+        return {"intent": intent, "text": answer, "orderId": order_id, "preferences": self.preferences.copy(), "latencyMs": round((time.perf_counter() - started) * 1000, 2)}
 
     def record_driver_event(self, action: str, text: str, order_id: str | None = None, bid: float | None = None, real_ts: str | None = None):
         allowed = {"accept", "skip", "bid"}
