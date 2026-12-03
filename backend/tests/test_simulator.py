@@ -434,3 +434,17 @@ def test_out_of_city_filter_excludes_destinations_outside_known_zones(tmp_path, 
 
     assert result["intent"] == "filter"
     assert outside_order["filtered"] is True
+
+
+def test_voice_command_accepts_natural_language_variants(tmp_path, monkeypatch):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+
+    assert simulator.command("заказы не ниже трёхсот рублей")["preferences"]["min_price"] == 300
+    assert simulator.command("подача не более трёх километров")["preferences"]["max_pickup_km"] == 3
+    bid = simulator.command("ставка четыреста")
+    assert bid["intent"] == "bid"
+    assert bid["bid"] == 400
+    assert "зону" in simulator.command("куда сместиться?")["text"]
+    assert "зоне" in simulator.command("в какой зоне я нахожусь?")["text"]
