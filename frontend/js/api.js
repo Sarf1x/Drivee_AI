@@ -59,6 +59,10 @@
   }
 
   window.DriveeAPI = {
+    async diagnostics() {
+      return request("/api/simulator/diagnostics");
+    },
+
     async listShifts() {
       const result = await request("/api/simulator/shifts");
       return result.shifts || [];
