@@ -851,7 +851,7 @@
         idleMinutes: shift.idleMinutes == null ? null : Number(shift.idleMinutes),
         advice:
           shift.aiAdvice ||
-          "Здесь появится персональный совет от ИИ после подключения бэкенда.",
+          "Совет пока недоступен: в доступных данных нет оснований для расчёта.",
       };
 
       renderShiftNumbers();
