@@ -76,6 +76,7 @@
     summaryIdle: $("#summary-idle"),
     summaryAdvice: $("#summary-advice"),
     closeShift: $("#close-shift"),
+    downloadLog: $("#download-log"),
     summaryDetails: $("#summary-details"),
     smartTitle: $("#smart-title"),
     smartSubtitle: $("#smart-subtitle"),
@@ -377,9 +378,9 @@
     const phrase = `${announceText} ${recommendText}`;
     showToast(phrase);
 
-    const logStart = (realTs) => {
-      window.DriveeAPI.logAssistantEvent("announce", announceText, orderId, realTs).catch(() => {});
-      window.DriveeAPI.logAssistantEvent("recommend", recommendText, orderId, realTs).catch(() => {});
+    const logStart = async (realTs) => {
+      await window.DriveeAPI.logAssistantEvent("announce", announceText, orderId, realTs);
+      await window.DriveeAPI.logAssistantEvent("recommend", recommendText, orderId, realTs);
     };
 
     if ("speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined") {
@@ -387,10 +388,10 @@
       const utterance = new SpeechSynthesisUtterance(phrase);
       utterance.lang = "ru-RU";
       utterance.rate = 1.12;
-      utterance.onstart = () => logStart(new Date().toISOString());
+      utterance.onstart = () => logStart(new Date().toISOString()).catch(() => {});
       window.speechSynthesis.speak(utterance);
     } else {
-      logStart(new Date().toISOString());
+      logStart(new Date().toISOString()).catch(() => {});
     }
   }
 
@@ -575,6 +576,7 @@
               <span class="hidden-order__pickup">Подача по прямой ${formatDistancePlain(
                 order.pickupM
               )}</span>
+              ${order.canEvaluate === false ? '<span class="hidden-order__pickup">Недостаточно данных для оценки</span>' : ""}
             </div>
             <button class="hidden-order__show" type="button" data-hidden-show="${escapeHtml(
               order.id
@@ -1235,6 +1237,12 @@
 
     if (els.closeShift) {
       els.closeShift.addEventListener("click", closeShift);
+    }
+
+    if (els.downloadLog) {
+      els.downloadLog.addEventListener("click", () => {
+        window.DriveeAPI.downloadLogs();
+      });
     }
 
     if (els.incomeDetails) {
