@@ -109,6 +109,10 @@
     },
 
     async acceptOrder(orderId) {
+      await request("/api/simulator/driver-event", {
+        method: "POST",
+        body: JSON.stringify({action: "accept", text: "Водитель принял заказ в симуляции", order_id: String(orderId), real_ts: new Date().toISOString()})
+      });
       acceptedOrders.add(String(orderId));
       return {ok: true, orderId: String(orderId), simulated: true};
     },
@@ -140,11 +144,19 @@
     },
 
     async acceptSmartOrder(orderId) {
+      await request("/api/simulator/driver-event", {
+        method: "POST",
+        body: JSON.stringify({action: "accept", text: "Водитель принял смарт-предложение в симуляции", order_id: String(orderId), real_ts: new Date().toISOString()})
+      });
       acceptedOrders.add(String(orderId));
       return {ok: true, orderId: String(orderId), simulated: true};
     },
 
     async skipOrder(orderId) {
+      await request("/api/simulator/driver-event", {
+        method: "POST",
+        body: JSON.stringify({action: "skip", text: "Водитель пропустил заказ в симуляции", order_id: String(orderId), real_ts: new Date().toISOString()})
+      });
       acceptedOrders.add(String(orderId));
       return {ok: true, orderId: String(orderId), simulated: true};
     },
