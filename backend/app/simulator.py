@@ -268,14 +268,14 @@ class ShiftSimulator:
             if best:
                 order_id = str(best["id"])
                 if order_id not in self.announced_orders:
-                    self.announced_orders.add(order_id)
                     newly_announced.append(best)
                     if record_events:
+                        self.announced_orders.add(order_id)
                         phrase = f"Заказ {int(best['passengerPrice'])} рублей. Подача {round(best['pickupM'] / 1000, 1)} километра."
                         self._append(current["clock"], "assistant", order_id, "announce", "", phrase, datetime.now().isoformat(timespec="milliseconds"))
                 if order_id not in self.recommended_orders:
-                    self.recommended_orders.add(order_id)
                     if record_events:
+                        self.recommended_orders.add(order_id)
                         phrase = f"Рекомендую этот заказ. Оценка {best['score']}."
                         self._append(current["clock"], "assistant", order_id, "recommend", "", phrase, datetime.now().isoformat(timespec="milliseconds"))
             return {"orders": ranked, "best": best, "newAnnouncements": newly_announced}
