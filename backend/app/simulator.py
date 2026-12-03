@@ -11,7 +11,7 @@ from typing import Any
 
 import pandas as pd
 
-from app.csv_runtime import get_data_dir
+from app.csv_runtime import detect_csv_encoding, get_data_dir
 from app.analytics import engine
 
 
@@ -79,14 +79,8 @@ class ShiftSimulator:
 
     @staticmethod
     def _chunks(path: Path, chunksize: int = 100_000):
-        last_error = None
-        for encoding in ("utf-8", "utf-8-sig", "cp1251"):
-            try:
-                yield from pd.read_csv(path, encoding=encoding, low_memory=False, chunksize=chunksize)
-                return
-            except UnicodeDecodeError as error:
-                last_error = error
-        raise ValueError(f"Не удалось прочитать {path.name}") from last_error
+        encoding = detect_csv_encoding(path)
+        yield from pd.read_csv(path, encoding=encoding, low_memory=False, chunksize=chunksize)
 
     def _path(self, name: str) -> Path:
         path = self.data_dir / name
