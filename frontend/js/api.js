@@ -83,7 +83,9 @@
     },
 
     async getFeed() {
-      const state = await ensureShift();
+      await ensureShift();
+      const state = await request("/api/simulator/state").then(result => result.state);
+      currentState = state;
       return {
         snapshotTs: state.clock,
         driverZone: state.driverZone,
@@ -99,7 +101,9 @@
     },
 
     async getSmartNotification() {
-      const state = await ensureShift();
+      await ensureShift();
+      const state = await request("/api/simulator/state").then(result => result.state);
+      currentState = state;
       const notification = state.notification;
       if (!notification) return {notification: null, hidden: [], ttlSeconds: 0};
       return {
