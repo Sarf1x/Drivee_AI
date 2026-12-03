@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+!**/.env.example
+!.env.deploy.example
 *.key
 secrets.json
 
@@ -14,10 +16,15 @@ venv/
 # Google Colab
 .ipynb_checkpoints/
 
-# Large datasets
+# Local runtime caches and datasets
+.drivee_cache/
+**/.drivee_cache/
+.cache/
 *.csv
 *.parquet
 *.zip
+*.csv.tmp
+*.csv.building
 
 # Logs
 logs/
