@@ -60,6 +60,7 @@ PYTHONPATH=. pytest -q
 
 Маршруты симулятора:
 
+- `GET /api/simulator/diagnostics` — проверка обязательных файлов и полей перед стартом смены.
 - `GET /api/simulator/shifts` — список смен, обнаруженных в снимках ленты.
 - `POST /api/simulator/load` — загрузка смены; тело: `{"shift_id":"..." }`.
 - `GET /api/simulator/state` — состояние на текущий момент симуляции.
