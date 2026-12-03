@@ -137,7 +137,8 @@
       const otherOrders = [];
       if (state.notification) {
         const notificationId = String(state.notification.id);
-        if (!recommendedIds.has(notificationId) && !acceptedOrders.has(notificationId) && !otherOrders.some(order => order.id === notificationId)) {
+        const existsInFeed = state.orders.some(order => String(order.id) === notificationId);
+        if (!existsInFeed && !recommendedIds.has(notificationId) && !acceptedOrders.has(notificationId) && !otherOrders.some(order => order.id === notificationId)) {
           otherOrders.push({
             id: notificationId,
             price: nullableNumber(state.notification.passengerPrice),

@@ -365,10 +365,11 @@ def test_zone_question_returns_historical_zone_recommendation(tmp_path, monkeypa
     simulator = ShiftSimulator(data_dir=tmp_path)
     simulator.load_shift("10")
 
-    def zone_recommendations(current_zone, hour, top_n=5):
+    def zone_recommendations(current_zone, hour, top_n=5, current_ts=None):
         assert current_zone == 1
         assert hour == 10
         assert top_n == 1
+        assert current_ts == simulator.clock
         return pd.DataFrame([{"zone": 3, "distance_km": 2.4}])
 
     monkeypatch.setattr("app.simulator.engine.get_zone_recommendations", zone_recommendations)
