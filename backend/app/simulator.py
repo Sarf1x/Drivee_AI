@@ -906,9 +906,18 @@ class ShiftSimulator:
         with self.lock:
             if self.clock is None or self.shift_id is None:
                 raise RuntimeError("Сначала загрузите смену")
+            normalized_order_id = self._normalize_id(order_id)
+            if normalized_order_id not in self.orders:
+                raise ValueError("Заказ не относится к загруженной смене")
+            if any(
+                row.get("action") == "trip_complete"
+                and self._normalize_id(row.get("order_id")) == normalized_order_id
+                for row in self.logs
+            ):
+                raise ValueError("Эта поездка уже учтена")
             shift_time = self.clock.strftime("%Y-%m-%d %H:%M:%S")
             self._append(
-                shift_time, "driver", str(order_id), "trip_complete",
+                shift_time, "driver", normalized_order_id, "trip_complete",
                 float(amount), "Поездка завершена", real_ts or datetime.now().isoformat(timespec="milliseconds")
             )
             return self.shift_summary()
