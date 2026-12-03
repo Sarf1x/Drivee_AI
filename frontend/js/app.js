@@ -120,6 +120,8 @@
     voiceMic: $("#voice-mic"),
     voiceAgain: $("#voice-again"),
     voiceChips: $("#voice-chips"),
+    voiceManualForm: $("#voice-manual-form"),
+    voiceManualInput: $("#voice-manual-input"),
   };
 
 
@@ -1425,6 +1427,16 @@
       els.voiceChips.addEventListener("click", (event) => {
         const chip = event.target.closest("[data-command]");
         if (chip) startVoice(chip.dataset.command);
+      });
+    }
+
+    if (els.voiceManualForm && els.voiceManualInput) {
+      els.voiceManualForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const command = els.voiceManualInput.value.trim();
+        if (!command) return;
+        els.voiceManualInput.value = "";
+        startVoice(command, new Date().toISOString());
       });
     }
 
