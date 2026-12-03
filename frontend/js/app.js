@@ -755,12 +755,27 @@
     els.smartScroll.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  function resetSmartFilters() {
+  async function resetSmartFilters() {
+    const spokenAt = new Date().toISOString();
+    const result = await window.DriveeAPI.askAssistant("сбрось фильтры", spokenAt);
     state.smart.empty = false;
     state.smart.expanded = false;
-    renderSmart();
-    startSmartTimer();
-    showToast("Фильтры сброшены");
+    state.smart.data = null;
+    stopSmartTimer();
+    await loadFeed();
+    if (state.currentRoute === "smart") navigate("orders");
+    showToast(result.text || "Ограничения сброшены");
+    if (result.text && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(result.text);
+      utterance.lang = "ru-RU";
+      utterance.onstart = () => window.DriveeAPI.logAssistantEvent(
+        "info", result.text, null, new Date().toISOString()
+      ).catch(() => {});
+      window.speechSynthesis.speak(utterance);
+    } else {
+      window.DriveeAPI.logAssistantEvent("info", result.text || "Ограничения сброшены", null, new Date().toISOString()).catch(() => {});
+    }
   }
 
 
