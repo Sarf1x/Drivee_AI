@@ -191,11 +191,14 @@ class ShiftSimulator:
         row = self.orders.get(str(order_id))
         if row is None:
             return None
+        created = row.get("created_ts")
+        from_zone = row.get("from_zone")
+        to_zone = row.get("to_zone")
         return {
             "id": str(order_id),
-            "createdAt": str(row.get("created_ts", "")),
-            "fromZone": row.get("from_zone"),
-            "toZone": row.get("to_zone"),
+            "createdAt": str(created) if pd.notna(created) else "",
+            "fromZone": from_zone if pd.notna(from_zone) else None,
+            "toZone": to_zone if pd.notna(to_zone) else None,
             "passengerPrice": self._number(row.get("passenger_price")),
             "recommendedPrice": self._number(row.get("recommended_price")),
             "tripDistanceM": self._number(row.get("trip_distance_m")),
