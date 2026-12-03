@@ -87,9 +87,9 @@ def test_voice_command_sets_filter_and_creates_log_rows(tmp_path):
     simulator.load_shift("10")
     result = simulator.command("Только от 300 рублей")
     assert result["preferences"]["min_price"] == 300
-    assert len(simulator.logs) == 2
+    assert len(simulator.logs) == 1
     assert simulator.logs[0]["speaker"] == "driver"
-    assert simulator.logs[1]["speaker"] == "assistant"
+    assert simulator.logs[0]["action"] == "command"
 
 
 def test_missing_required_column_returns_clear_error(tmp_path):
@@ -139,7 +139,7 @@ def test_driver_actions_are_saved_to_log(tmp_path):
     simulator.record_driver_event("accept", "Принял заказ", "100", real_ts="2026-12-01T10:00:03")
     simulator.record_driver_event("skip", "Пропустил заказ", "101", real_ts="2026-12-01T10:00:04")
     assert [row["speaker"] for row in simulator.logs] == ["driver", "driver"]
-    assert [row["action"] for row in simulator.logs] == ["accept", "skip"]
+    assert [row["action"] for row in simulator.logs] == ["command", "command"]
     assert "Принял заказ" in simulator.export_logs()
 
 
@@ -164,5 +164,21 @@ def test_voice_accept_and_skip_are_logged_as_driver_actions(tmp_path):
     skipped = simulator.command("пропусти")
     assert skipped["intent"] == "skip"
     actions = [row["action"] for row in simulator.logs if row["speaker"] == "driver"]
-    assert "accept" in actions
-    assert "skip" in actions
+    assert actions == ["command", "command"]
+
+
+def test_log_actions_follow_case_schema(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+    simulator.command("только от 300 рублей", real_ts="2026-12-01T10:00:01.123")
+    simulator.record_event("info", "Понял. От 300 рублей.", real_ts="2026-12-01T10:00:01.250")
+    simulator.record_event("announce", "Заказ 450 рублей.", "101", real_ts="2026-12-01T10:00:02.000")
+    simulator.record_event("recommend", "Рекомендую взять.", "101", real_ts="2026-12-01T10:00:02.000")
+    allowed = {
+        "driver": {"command"},
+        "assistant": {"announce", "recommend", "info"}
+    }
+    assert all(row["action"] in allowed[row["speaker"]] for row in simulator.logs)
+    assert simulator.logs[0]["real_ts"] == "2026-12-01T10:00:01.123"
+    assert simulator.export_logs().splitlines()[0] == "ts,speaker,order_id,action,bid,text,real_ts"
