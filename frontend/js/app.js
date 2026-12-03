@@ -60,6 +60,8 @@
     feedScroll: $("#feed-scroll"),
     feedEmpty: $("#feed-empty"),
     feedFoot: $("#feed-foot"),
+    openOtherOrders: $("#open-other-orders"),
+    openOtherOrdersLabel: $("#open-other-orders-label"),
     incomeAmount: $("#income-amount"),
     incomeRides: $("#income-rides"),
     incomeHours: $("#income-hours"),
@@ -421,6 +423,9 @@
       const feed = await window.DriveeAPI.getFeed();
       state.feed = feed;
       state.orders = feed.orders.slice();
+      const otherCount = (feed.otherOrders || []).length;
+      els.openOtherOrders.hidden = otherCount === 0;
+      els.openOtherOrdersLabel.textContent = `Показать другие предложения · ${otherCount}`;
       state.feedLoaded = true;
       if (state.today?.startedAt) {
         const currentTime = parseDate(feed.snapshotTs).getTime();
@@ -722,7 +727,14 @@
   }
 
   async function openSmart(options = {}) {
-    const data = await ensureSmartData();
+    let data;
+    try {
+      data = await window.DriveeAPI.getSmartNotification();
+      state.smart.data = data;
+    } catch (error) {
+      showToast("Не удалось загрузить другие предложения");
+      return;
+    }
     if (!data) return;
 
     state.smart.empty = Boolean(options.empty || !data.notification);
@@ -1234,6 +1246,10 @@
           snoozeFatigue();
         }
       });
+    }
+
+    if (els.openOtherOrders) {
+      els.openOtherOrders.addEventListener("click", () => openSmart({empty: true}));
     }
 
     if (els.finishTrip) {
