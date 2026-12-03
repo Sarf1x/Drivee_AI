@@ -50,6 +50,19 @@ class ShiftSimulator:
         self.recommended_orders: set[str] = set()
 
     @staticmethod
+    def _normalize_id(value: Any) -> str:
+        if value is None or pd.isna(value):
+            return ""
+        text = str(value).strip()
+        try:
+            number = float(text)
+            if number.is_integer():
+                return str(int(number))
+        except (TypeError, ValueError):
+            pass
+        return text
+
+    @staticmethod
     def _chunks(path: Path, chunksize: int = 100_000):
         last_error = None
         for encoding in ("utf-8", "utf-8-sig", "cp1251"):
@@ -85,8 +98,8 @@ class ShiftSimulator:
             start=("ts", "min"), end=("ts", "max"), snapshots=("ts", "size")
         ).reset_index()
         return [{
-            "shift_id": str(row.shift_id),
-            "driver_id": str(row.driver_id),
+            "shift_id": ShiftSimulator._normalize_id(row.shift_id),
+            "driver_id": ShiftSimulator._normalize_id(row.driver_id),
             "start": row.start.strftime("%Y-%m-%d %H:%M:%S"),
             "end": row.end.strftime("%Y-%m-%d %H:%M:%S"),
             "snapshots": int(row.snapshots)
@@ -107,7 +120,7 @@ class ShiftSimulator:
                 for column in feed_optional:
                     if column not in chunk.columns:
                         chunk[column] = pd.NA
-                part = chunk[chunk["shift_id"].astype(str) == str(shift_id)]
+                part = chunk[chunk["shift_id"].map(self._normalize_id) == self._normalize_id(shift_id)]
                 if not part.empty:
                     feed_parts.append(part)
             if smart_path.is_file():
@@ -116,7 +129,7 @@ class ShiftSimulator:
                     for column in smart_optional:
                         if column not in chunk.columns:
                             chunk[column] = pd.NA
-                    part = chunk[chunk["shift_id"].astype(str) == str(shift_id)]
+                    part = chunk[chunk["shift_id"].map(self._normalize_id) == self._normalize_id(shift_id)]
                     if not part.empty:
                         smart_parts.append(part)
             if not feed_parts:
@@ -138,9 +151,9 @@ class ShiftSimulator:
                 raise ValueError("Для выбранного времени нет снимков смены")
             order_ids = set()
             for value in feed["order_ids"].dropna().astype(str):
-                order_ids.update(item for item in value.split(";") if item)
+                order_ids.update(self._normalize_id(item) for item in value.split(";") if self._normalize_id(item))
             if not smart.empty:
-                order_ids.update(smart["order_id"].dropna().astype(str))
+                order_ids.update(smart["order_id"].dropna().map(self._normalize_id))
             order_required = {"order_id"}
             order_optional = {"created_ts", "from_zone", "to_zone", "trip_distance_m", "trip_duration_s", "passenger_price", "recommended_price"}
             order_parts = []
@@ -149,14 +162,14 @@ class ShiftSimulator:
                 for column in order_optional:
                     if column not in chunk.columns:
                         chunk[column] = pd.NA
-                part = chunk[chunk["order_id"].astype(str).isin(order_ids)]
+                part = chunk[chunk["order_id"].map(self._normalize_id).isin(order_ids)]
                 if not part.empty:
                     order_parts.append(part)
             orders = pd.concat(order_parts, ignore_index=True) if order_parts else pd.DataFrame(columns=sorted(order_required | order_optional))
-            self.orders = {str(row["order_id"]): row for row in orders.to_dict("records")}
+            self.orders = {self._normalize_id(row["order_id"]): row for row in orders.to_dict("records") if self._normalize_id(row["order_id"])}
             self.frames = {"feed": feed, "smart": smart}
-            self.shift_id = str(shift_id)
-            self.driver_id = str(feed.iloc[0]["driver_id"])
+            self.shift_id = self._normalize_id(shift_id)
+            self.driver_id = self._normalize_id(feed.iloc[0]["driver_id"])
             self.start_clock = feed.iloc[0]["ts"].to_pydatetime()
             self.clock = self.start_clock
             self.end_clock = feed.iloc[-1]["ts"].to_pydatetime()
@@ -209,7 +222,7 @@ class ShiftSimulator:
             snapshot = available.iloc[-1] if not available.empty else feed.iloc[0]
             raw_ids = snapshot.get("order_ids")
             raw_pickups = snapshot.get("pickup_m")
-            ids = [] if pd.isna(raw_ids) else [x for x in str(raw_ids).split(";") if x and x.lower() != "nan"]
+            ids = [] if pd.isna(raw_ids) else [self._normalize_id(x) for x in str(raw_ids).split(";") if self._normalize_id(x)]
             pickups = [] if pd.isna(raw_pickups) else str(raw_pickups).split(";")
             orders = []
             for index, order_id in enumerate(ids):
@@ -223,7 +236,7 @@ class ShiftSimulator:
                 active = smart[(smart["sent_ts"] <= pd.Timestamp(self.clock)) & (smart["sent_ts"] + pd.Timedelta(seconds=6) >= pd.Timestamp(self.clock))]
                 if not active.empty:
                     row = active.iloc[-1]
-                    notification = self._payload(str(row["order_id"]), row.get("pickup_m"))
+                    notification = self._payload(self._normalize_id(row["order_id"]), row.get("pickup_m"))
                     if notification:
                         notification_price = self._number(row.get("price"))
                         if notification_price is not None:
