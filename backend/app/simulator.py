@@ -490,6 +490,53 @@ class ShiftSimulator:
         order_id = None
 
         with self.lock:
+            if self.clock is None or self.shift_id is None:
+                if any(term in normalized for term in ("где больше заказов", "где сейчас спрос", "куда сместиться", "куда поехать дальше", "где заказов больше", "где высокий спрос", "здесь мало заказов", "посоветуй зону")):
+                    stats = engine.stats.copy()
+                    if stats.empty or "zone" not in stats.columns:
+                        answer = "В репозитории нет доступной статистики спроса по зонам."
+                    else:
+                        hour = datetime.now().hour
+                        if "hour" in stats.columns:
+                            stats["hour"] = pd.to_numeric(stats["hour"], errors="coerce")
+                            hourly = stats[stats["hour"] == hour]
+                            if not hourly.empty:
+                                stats = hourly
+                        score_column = "score" if "score" in stats.columns else (
+                            "demand_per_driver" if "demand_per_driver" in stats.columns else "orders"
+                        )
+                        stats[score_column] = pd.to_numeric(stats[score_column], errors="coerce")
+                        stats = stats.dropna(subset=["zone", score_column]).sort_values(score_column, ascending=False)
+                        top = stats.drop_duplicates("zone").head(3)
+                        if top.empty:
+                            answer = "В CSV нет подходящих данных о спросе для текущего времени."
+                        else:
+                            zones = []
+                            for _, row in top.iterrows():
+                                zone = self._normalize_id(row.get("zone"))
+                                value = self._number(row.get(score_column))
+                                zones.append(f"зона {zone}" + (f" (оценка {value:.1f})" if value is not None else ""))
+                            answer = "По исторической статистике CSV для текущего часа высокий спрос ожидается в " + ", ".join(zones) + ". Это не онлайн-данные о заказах."
+                elif any(term in normalized for term in ("какая зона", "в какой зоне", "где я", "моя зона")):
+                    answer = "Текущая зона неизвестна: файл с активной лентой смены не загружен."
+                elif any(term in normalized for term in ("сколько я заработал", "сколько заработал", "мой заработок", "доход за смену", "сколько поездок")):
+                    answer = "Заработок и поездки неизвестны: в доступных справочных CSV этих данных нет."
+                elif any(term in normalized for term in ("сколько заказов рядом", "что в ленте", "есть заказы", "принять", "возьми", "пропусти", "ставка")):
+                    answer = "Для работы с текущими заказами нужен feed_snapshots.csv и orders.csv. Сейчас доступны только историческая статистика зон и расстояния."
+                else:
+                    answer = "Я могу использовать справочные CSV для оценки исторического спроса по зонам. Данные о текущих заказах и вашей смене пока не загружены."
+                now = datetime.now().isoformat(timespec="milliseconds")
+                self._append("", "driver", None, "command", None, text, real_ts or now)
+                self._append("", "assistant", None, "info", None, answer, now)
+                return {
+                    "intent": "info",
+                    "text": answer,
+                    "orderId": None,
+                    "bid": None,
+                    "preferences": self.preferences.copy(),
+                    "latencyMs": round((time.perf_counter() - started) * 1000, 2)
+                }
+
             current = self.state()
             ranked = self.recommendations(record_events=False)["orders"]
             best = next((item for item in ranked if item.get("recommend")), None)
