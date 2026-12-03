@@ -779,13 +779,17 @@ class ShiftSimulator:
                 else:
                     answer = "Сейчас нет выбранного заказа."
             elif any(term in normalized for term in ("бери", "берём", "берем", "принять", "возьми", "согласен", "принимаю", "давай его")):
-                if best or top_order:
-                    target = best or top_order
+                price_match = re.search(r"\\bза\\s+(\\d+(?:[.,]\\d+)?)", normalized)
+                requested_price = float(price_match.group(1).replace(",", ".")) if price_match else None
+                candidates = [item for item in ranked if not item.get("filtered")]
+                target = next((item for item in candidates if self._number(item.get("passengerPrice")) == requested_price), None) if requested_price is not None else None
+                target = target or best or next((item for item in candidates if item.get("recommend")), None)
+                if target:
                     order_id = str(target["id"])
-                    answer = f"Понял. Заказ {order_id} принят в симуляции."
+                    answer = f"Понял. Заказ {order_id} за {int(target['passengerPrice'])} рублей принят в симуляции."
                     intent = "accept"
                 else:
-                    answer = "Сейчас нет подходящего заказа."
+                    answer = "Не нашёл подходящий заказ с указанной ценой." if requested_price is not None else "Сейчас нет подходящего заказа."
             elif any(term in normalized for term in ("повтори", "ещё раз", "еще раз", "что ты предложил")):
                 if best:
                     order_id = str(best["id"])
