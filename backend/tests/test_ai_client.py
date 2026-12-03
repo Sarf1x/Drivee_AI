@@ -49,8 +49,7 @@ def test_ask_ai_prefers_configured_prompt(monkeypatch):
     kwargs = FakeClient.last_instance.responses.kwargs
     assert kwargs["input"] == "Тест"
     assert kwargs["prompt"] == {"id": "prompt-test"}
-    assert kwargs["temperature"] == 0.3
-    assert kwargs["max_output_tokens"] == 900
+    assert set(kwargs) == {"input", "prompt"}
 
 
 def test_ask_ai_requires_api_key_and_folder(monkeypatch):
