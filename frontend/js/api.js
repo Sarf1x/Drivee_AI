@@ -89,8 +89,20 @@
     },
 
     async getRecommendations() {
-      const data = await request("/api/simulator/recommendations");
-      return data;
+      return request("/api/simulator/recommendations");
+    },
+
+    async logAssistantEvent(action, text, orderId, realTs, bid) {
+      return request("/api/simulator/event", {
+        method: "POST",
+        body: JSON.stringify({
+          action,
+          text,
+          order_id: orderId || null,
+          real_ts: realTs || new Date().toISOString(),
+          bid: bid ?? null
+        })
+      });
     },
 
     async getFeed() {
@@ -123,6 +135,9 @@
       currentState = state;
       const notification = state.notification;
       if (!notification) return {notification: null, hidden: [], ttlSeconds: 0};
+      const recommendations = await request("/api/simulator/recommendations");
+      const scored = (recommendations.orders || []).find(item => String(item.id) === String(notification.id));
+      if (!scored || !scored.recommend) return {notification: null, hidden: [], ttlSeconds: 0};
       return {
         notification: {
           orderId: notification.id,
@@ -135,7 +150,9 @@
           tripDistanceM: notification.tripDistanceM,
           tripDurationS: notification.tripDurationS,
           driverZone: notification.driverZone,
-          profitable: null
+          profitable: true,
+          score: scored.score,
+          recommendation: true
         },
         hidden: [],
         radiusM: state.radiusM,
