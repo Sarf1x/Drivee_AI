@@ -51,8 +51,11 @@ def aggregate_zone_demand(demand):
         result["demand_per_driver"] = result["orders"]
 
     values = pd.to_numeric(result["demand_per_driver"], errors="coerce")
-    maximum = values.max()
-    result["score"] = values / maximum * 100 if pd.notna(maximum) and maximum > 0 else 0
+    if "hour" in result.columns:
+        maximum = values.groupby(result["hour"]).transform("max")
+    else:
+        maximum = values.max()
+    result["score"] = (values / maximum * 100).where(maximum > 0, 0).fillna(0)
     return result
 
 
