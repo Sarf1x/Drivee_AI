@@ -22,3 +22,6 @@ venv/
 # Logs
 logs/
 *.log
+
+# Локальная политика доступа к ngrok
+ngrok-policy.yml
