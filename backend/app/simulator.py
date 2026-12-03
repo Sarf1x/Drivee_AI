@@ -189,6 +189,7 @@ class ShiftSimulator:
                     row = active.iloc[-1]
                     notification = self._payload(str(row["order_id"]), row["pickup_m"])
                     if notification:
+                        notification["driverZone"] = self._number(row.get("driver_zone"))
                         sent = row["sent_ts"].to_pydatetime()
                         notification["sentAt"] = sent.strftime("%Y-%m-%d %H:%M:%S")
                         notification["ttlSeconds"] = max(0, 6 - int((self.clock - sent).total_seconds()))
@@ -267,41 +268,73 @@ class ShiftSimulator:
 
     def command(self, text: str, real_ts: str | None = None) -> dict[str, Any]:
         started = time.perf_counter()
-        normalized = re.sub(r"\s+", " ", str(text or "").strip().lower())
+        normalized = re.sub(r"\\s+", " ", str(text or "").strip().lower())
         if not normalized:
             raise ValueError("Пустая команда")
-        answer, action, bid, order_id = "Понял.", "info", None, None
-        match = re.search(r"(\d+(?:[.,]\d+)?)", normalized)
-        if any(term in normalized for term in ("только от", "минимум", "не меньше")) and match:
-            self.preferences["min_price"] = float(match.group(1).replace(",", "."))
-            answer = f"Только заказы от {int(self.preferences['min_price'])} рублей."
-        elif ("не дальше" in normalized or "подач" in normalized) and "км" in normalized and match:
-            self.preferences["max_pickup_km"] = float(match.group(1).replace(",", "."))
-            answer = f"Подача не дальше {self.preferences['max_pickup_km']:g} километров."
-        elif "не в область" in normalized or "исключи зону" in normalized:
-            if match:
+        match = re.search(r"(\\d+(?:[.,]\\d+)?)", normalized)
+        answer = "Понял."
+        intent = "info"
+        bid = None
+        order_id = None
+        with self.lock:
+            current = self.state()
+            ranked = self.recommendations()["orders"]
+            best = next((item for item in ranked if item.get("recommend")), None)
+            if any(term in normalized for term in ("только от", "минимум", "не меньше")) and match:
+                self.preferences["min_price"] = float(match.group(1).replace(",", "."))
+                answer = f"Только заказы от {int(self.preferences['min_price'])} рублей."
+                intent = "filter"
+            elif ("не дальше" in normalized or "подач" in normalized) and match and ("км" in normalized or "метр" in normalized):
+                distance = float(match.group(1).replace(",", "."))
+                self.preferences["max_pickup_km"] = distance / 1000 if "метр" in normalized and "км" not in normalized else distance
+                answer = f"Подача не дальше {self.preferences['max_pickup_km']:g} километров."
+                intent = "filter"
+            elif ("не в область" in normalized or "исключи зону" in normalized or "не еду в зону" in normalized) and match:
                 self.preferences["exclude_to_zone"] = match.group(1)
                 answer = f"Исключил направление в зону {match.group(1)}."
+                intent = "filter"
+            elif any(term in normalized for term in ("сброс", "убери фильтр", "сними ограничения", "без ограничений")):
+                self.preferences = {"min_price": None, "max_pickup_km": None, "exclude_to_zone": None}
+                answer = "Ограничения сброшены."
+                intent = "filter"
+            elif any(term in normalized for term in ("сколько я заработал", "мой заработок", "доход за смену", "сколько поездок")):
+                answer = "В финальном наборе нет завершённых поездок и итоговых выплат. Точный заработок здесь недоступен."
+            elif any(term in normalized for term in ("где больше заказов", "где сейчас спрос", "сколько заказов рядом", "что в ленте")):
+                answer = f"Сейчас в ленте {len(current['orders'])} заказов. Ваша зона {current['driverZone']}."
+            elif any(term in normalized for term in ("какая зона", "где я", "моя зона")):
+                answer = f"Вы находитесь в зоне {current['driverZone']}."
+            elif any(term in normalized for term in ("ставь", "предложи", "моя цена")) and match:
+                bid = float(match.group(1).replace(",", "."))
+                if best:
+                    order_id = str(best["id"])
+                    answer = f"В симуляции подготовлена ставка {int(bid)} рублей по заказу {order_id}. Она не отправлена в Drivee."
+                    intent = "bid"
+                else:
+                    answer = "Сейчас нет подходящего заказа для ставки."
+            elif any(term in normalized for term in ("пропусти", "пропустить", "не брать", "откажись")):
+                if best:
+                    order_id = str(best["id"])
+                    self.recommended_orders.add(order_id)
+                    answer = "Пропускаю текущий рекомендуемый заказ."
+                    intent = "skip"
+                else:
+                    answer = "Сейчас нет выбранного заказа."
+            elif any(term in normalized for term in ("бери", "принять", "возьми", "согласен", "принимаю")):
+                if best:
+                    order_id = str(best["id"])
+                    answer = f"Заказ {order_id} отмечен принятым в симуляторе. Реальная ставка не отправлялась."
+                    intent = "accept"
+                else:
+                    answer = "Сейчас нет заказа, который можно рекомендовать."
+            elif any(term in normalized for term in ("повтори", "ещё раз", "что ты предложил")):
+                answer = f"Лучший доступный заказ: {int(best['passengerPrice'])} рублей, подача {round(best['pickupM'] / 1000, 1)} километра." if best else "Сейчас нет подходящего заказа."
             else:
-                answer = "Назови номер зоны."
-        elif "сброс" in normalized or "убери фильтр" in normalized:
-            self.preferences = {"min_price": None, "max_pickup_km": None, "exclude_to_zone": None}
-            answer = "Ограничения сброшены."
-        elif "где" in normalized and ("заказ" in normalized or "спрос" in normalized):
-            state = self.state()
-            answer = f"В ленте {len(state['orders'])} заказов. Сейчас вы в зоне {state['driverZone']}."
-        elif "сколько" in normalized and ("заработ" in normalized or "доход" in normalized):
-            answer = "В сокращённом наборе нет итогов поездок. Не буду придумывать сумму."
-        elif re.search(r"\b(бери|принять|возьми|пропусти|пропустить)\b", normalized):
-            action = "command"
-            answer = "Команда принята в симуляторе."
-        else:
-            answer = "Не распознал. Скажи: «бери», «пропусти», «только от 300 рублей», «не дальше 3 км» или «сбрось фильтры»."
-        now = datetime.now().isoformat(timespec="milliseconds")
-        shift_time = self.clock.strftime("%Y-%m-%d %H:%M:%S") if self.clock else ""
-        self._append(shift_time, "driver", order_id, "command", bid, text, real_ts or now)
-        self._append(shift_time, "assistant", order_id, "info", bid, answer, datetime.now().isoformat(timespec="milliseconds"))
-        return {"intent": action, "text": answer, "preferences": self.preferences.copy(), "latencyMs": round((time.perf_counter() - started) * 1000, 2)}
+                answer = "Не распознал команду. Можно сказать: бери, пропусти, ставь 400, только от 300 рублей, не дальше 3 км, не еду в зону 5, сбрось фильтры, где больше заказов, какая зона, сколько заработал."
+            now = datetime.now().isoformat(timespec="milliseconds")
+            shift_time = self.clock.strftime("%Y-%m-%d %H:%M:%S") if self.clock else ""
+            self._append(shift_time, "driver", order_id, "command", bid, text, real_ts or now)
+            self._append(shift_time, "assistant", order_id, "info", bid, answer, datetime.now().isoformat(timespec="milliseconds"))
+        return {"intent": intent, "text": answer, "preferences": self.preferences.copy(), "latencyMs": round((time.perf_counter() - started) * 1000, 2)}
 
     def log_assistant(self, action: str, text: str, order_id: str | None = None, bid: float | None = None):
         shift_time = self.clock.strftime("%Y-%m-%d %H:%M:%S") if self.clock else ""
