@@ -203,6 +203,7 @@
           body: JSON.stringify({text: String(command || ""), real_ts: realTs || null})
         });
         currentState = await refreshState();
+        if (data.intent === "filter") revealedOrders.clear();
         if (["accept", "skip"].includes(data.intent) && data.orderId) {
           acceptedOrders.add(String(data.orderId));
         }
