@@ -61,12 +61,11 @@ def make_data(tmp_path):
     ]).to_csv(tmp_path / "orders.csv", index=False)
 
 
-def test_basic_identity_question_uses_local_answer_without_ai(tmp_path):
+def test_basic_identity_question_is_routed_to_ai(tmp_path):
     simulator = ShiftSimulator(data_dir=tmp_path)
     result = simulator.command("Ты кто")
     assert result["intent"] == "info"
-    assert "Drivee AI" in result["text"]
-    assert result["needs_ai"] is False
+    assert result["needs_ai"] is True
 
 
 def test_load_shift_from_reduced_csv_without_outcome_columns(tmp_path):
