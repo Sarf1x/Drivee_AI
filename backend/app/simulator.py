@@ -242,17 +242,17 @@ class ShiftSimulator:
     def _filtered(self, order: dict[str, Any]) -> bool:
         price, pickup = order.get("passengerPrice"), order.get("pickupM")
         minimum, maximum = self.preferences["min_price"], self.preferences["max_pickup_km"]
-        if minimum is not None and price is not None and price < minimum:
+        if minimum is not None and (price is None or price < minimum):
             return True
-        if maximum is not None and pickup is not None and pickup > maximum * 1000:
+        if maximum is not None and (pickup is None or pickup > maximum * 1000):
             return True
         excluded = self.preferences["exclude_to_zone"]
         if excluded is None:
             return False
         target_zone = order.get("toZone")
+        if target_zone is None:
+            return True
         if excluded == "other":
-            if target_zone is None:
-                return False
             if str(target_zone).strip().lower() == "other":
                 return True
             if not engine.stats.empty and "zone" in engine.stats.columns:
@@ -262,9 +262,9 @@ class ShiftSimulator:
                 try:
                     target_number = int(float(target_zone))
                 except (TypeError, ValueError):
-                    return False
+                    return True
                 return target_number not in known_zones
-            return False
+            return True
         return str(target_zone) == str(excluded)
 
     def state(self) -> dict[str, Any]:
