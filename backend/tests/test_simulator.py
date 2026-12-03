@@ -32,7 +32,7 @@ def make_data(tmp_path):
             "order_id": 100,
             "sent_ts": "2026-12-01 10:00:02",
             "driver_zone": 1,
-            "price": 300,
+            "price": 370,
             "pickup_m": 500,
             "wave": 1
         }
@@ -70,6 +70,7 @@ def test_load_shift_from_reduced_csv_without_outcome_columns(tmp_path):
     assert state["notification"] is None
     state = simulator.advance(2)
     assert state["notification"]["id"] == "100"
+    assert state["notification"]["passengerPrice"] == 370
 
 
 def test_simulator_uses_latest_snapshot_only_after_clock_advances(tmp_path):
@@ -110,3 +111,21 @@ def test_load_shift_without_optional_smart_file_and_recommended_price(tmp_path):
     assert state["notification"] is None
     assert len(state["orders"]) == 2
     assert simulator.recommendations()["best"] is not None
+
+
+
+def test_load_shift_with_reduced_optional_columns(tmp_path):
+    make_data(tmp_path)
+    feed = pd.read_csv(tmp_path / "feed_snapshots.csv").drop(columns=["radius_m"])
+    feed.to_csv(tmp_path / "feed_snapshots.csv", index=False)
+    smart = pd.read_csv(tmp_path / "smart_notifications.csv").drop(columns=["driver_id", "driver_zone", "wave"])
+    smart.to_csv(tmp_path / "smart_notifications.csv", index=False)
+    orders = pd.read_csv(tmp_path / "orders.csv").drop(columns=["created_ts", "recommended_price"])
+    orders.to_csv(tmp_path / "orders.csv", index=False)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    state = simulator.load_shift("10")
+    assert state["shiftId"] == "10"
+    assert state["radiusM"] is None
+    assert len(state["orders"]) == 2
+    state = simulator.advance(2)
+    assert state["notification"]["passengerPrice"] == 370
