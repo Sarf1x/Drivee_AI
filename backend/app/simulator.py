@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import csv
+import hashlib
+import os
 import re
 import threading
 import time
@@ -68,6 +70,43 @@ class ShiftSimulator:
         self._available_shifts_cache_key: tuple[int, ...] | None = None
         self._available_shifts_cache: list[dict[str, Any]] | None = None
         self.historical_bids = pd.DataFrame(columns=["bid_ts", "bid_price", "source"])
+
+    def _cache_path(self, kind: str, fingerprint: Any) -> Path | None:
+        cache_dir = Path(os.getenv("DRIVEE_CACHE_DIR", str(self.data_dir / ".drivee_cache"))).expanduser()
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            return None
+        digest = hashlib.sha256(repr(fingerprint).encode("utf-8")).hexdigest()[:20]
+        return cache_dir / f"{kind}_{digest}.csv"
+
+    @staticmethod
+    def _read_frame_cache(path: Path | None) -> pd.DataFrame | None:
+        if path is None or not path.is_file():
+            return None
+        try:
+            return pd.read_csv(path, low_memory=False)
+        except (OSError, UnicodeError, ValueError, pd.errors.ParserError):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return None
+
+    @staticmethod
+    def _write_frame_cache(path: Path | None, frame: pd.DataFrame) -> None:
+        if path is None:
+            return
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        try:
+            frame.to_csv(temporary, index=False)
+            os.replace(temporary, path)
+        except OSError:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+
 
     @staticmethod
     def _normalize_id(value: Any) -> str:
@@ -286,31 +325,50 @@ class ShiftSimulator:
                     f"{feed_path.name}: отсутствуют столбцы {', '.join(sorted(missing_feed))}"
                 )
             feed_usecols = sorted(feed_required | (feed_optional & feed_columns))
-            feed_parts, smart_parts = [], []
-            for chunk in self._chunks(feed_path, usecols=feed_usecols):
-                self._validate_columns(chunk, feed_path.name, feed_required)
-                for column in feed_optional:
-                    if column not in chunk.columns:
-                        chunk[column] = pd.NA
-                part = chunk[chunk["shift_id"].map(self._normalize_id) == self._normalize_id(shift_id)]
-                if not part.empty:
-                    feed_parts.append(part)
+            feed_stat = feed_path.stat()
+            feed_cache = self._cache_path(
+                "feed",
+                (self._normalize_id(shift_id), feed_stat.st_size, feed_stat.st_mtime_ns, tuple(feed_usecols))
+            )
+            feed = self._read_frame_cache(feed_cache)
+            if feed is None:
+                feed_parts = []
+                for chunk in self._chunks(feed_path, usecols=feed_usecols):
+                    self._validate_columns(chunk, feed_path.name, feed_required)
+                    for column in feed_optional:
+                        if column not in chunk.columns:
+                            chunk[column] = pd.NA
+                    part = chunk[chunk["shift_id"].map(self._normalize_id) == self._normalize_id(shift_id)]
+                    if not part.empty:
+                        feed_parts.append(part)
+                if not feed_parts:
+                    raise ValueError(f"Смена {shift_id} не найдена в снимках ленты")
+                feed = pd.concat(feed_parts, ignore_index=True)
+                self._write_frame_cache(feed_cache, feed)
+
+            smart = pd.DataFrame(columns=sorted(smart_required | smart_optional))
             if smart_path.is_file():
+                smart_stat = smart_path.stat()
                 smart_encoding = detect_csv_encoding(smart_path)
                 smart_columns = set(pd.read_csv(smart_path, encoding=smart_encoding, nrows=0).columns)
                 if smart_required.issubset(smart_columns):
                     smart_usecols = sorted(smart_required | (smart_optional & smart_columns))
-                    for chunk in self._chunks(smart_path, usecols=smart_usecols):
-                        for column in smart_optional:
-                            if column not in chunk.columns:
-                                chunk[column] = pd.NA
-                        part = chunk[chunk["shift_id"].map(self._normalize_id) == self._normalize_id(shift_id)]
-                        if not part.empty:
-                            smart_parts.append(part)
-            if not feed_parts:
-                raise ValueError(f"Смена {shift_id} не найдена в снимках ленты")
-            feed = pd.concat(feed_parts, ignore_index=True)
-            smart = pd.concat(smart_parts, ignore_index=True) if smart_parts else pd.DataFrame(columns=sorted(smart_required | smart_optional))
+                    smart_cache = self._cache_path(
+                        "smart",
+                        (self._normalize_id(shift_id), smart_stat.st_size, smart_stat.st_mtime_ns, tuple(smart_usecols))
+                    )
+                    smart = self._read_frame_cache(smart_cache)
+                    if smart is None:
+                        smart_parts = []
+                        for chunk in self._chunks(smart_path, usecols=smart_usecols):
+                            for column in smart_optional:
+                                if column not in chunk.columns:
+                                    chunk[column] = pd.NA
+                            part = chunk[chunk["shift_id"].map(self._normalize_id) == self._normalize_id(shift_id)]
+                            if not part.empty:
+                                smart_parts.append(part)
+                        smart = pd.concat(smart_parts, ignore_index=True) if smart_parts else pd.DataFrame(columns=smart_usecols)
+                        self._write_frame_cache(smart_cache, smart)
             feed["ts"] = pd.to_datetime(feed["ts"], errors="coerce")
             if not smart.empty:
                 smart["sent_ts"] = pd.to_datetime(smart["sent_ts"], errors="coerce")
@@ -351,16 +409,24 @@ class ShiftSimulator:
                     f"{orders_path.name}: отсутствуют столбцы {', '.join(sorted(missing_order))}"
                 )
             order_usecols = sorted(order_required | (order_optional & order_columns))
-            order_parts = []
-            for chunk in self._chunks(orders_path, usecols=order_usecols):
-                self._validate_columns(chunk, orders_path.name, order_required)
-                for column in order_optional:
-                    if column not in chunk.columns:
-                        chunk[column] = pd.NA
-                part = chunk[chunk["order_id"].map(self._normalize_id).isin(order_ids)]
-                if not part.empty:
-                    order_parts.append(part)
-            orders = pd.concat(order_parts, ignore_index=True) if order_parts else pd.DataFrame(columns=sorted(order_required | order_optional))
+            orders_stat = orders_path.stat()
+            orders_cache = self._cache_path(
+                "orders",
+                (self._normalize_id(shift_id), orders_stat.st_size, orders_stat.st_mtime_ns, tuple(sorted(order_ids)), tuple(order_usecols))
+            )
+            orders = self._read_frame_cache(orders_cache)
+            if orders is None:
+                order_parts = []
+                for chunk in self._chunks(orders_path, usecols=order_usecols):
+                    self._validate_columns(chunk, orders_path.name, order_required)
+                    for column in order_optional:
+                        if column not in chunk.columns:
+                            chunk[column] = pd.NA
+                    part = chunk[chunk["order_id"].map(self._normalize_id).isin(order_ids)]
+                    if not part.empty:
+                        order_parts.append(part)
+                orders = pd.concat(order_parts, ignore_index=True) if order_parts else pd.DataFrame(columns=order_usecols)
+                self._write_frame_cache(orders_cache, orders)
             self.orders = {self._normalize_id(row["order_id"]): row for row in orders.to_dict("records") if self._normalize_id(row["order_id"])}
             self.frames = {"feed": feed, "smart": smart}
             self.shift_id = self._normalize_id(shift_id)
