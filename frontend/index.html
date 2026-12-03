@@ -330,6 +330,7 @@
         </div>
 
         <div class="summary-actions">
+          <button class="btn btn--primary" type="button" id="download-log">Скачать log.csv</button>
           <button class="btn btn--secondary btn--danger-text" type="button" id="close-shift">Закрыть смену</button>
           <button class="btn btn--secondary" type="button" id="summary-details">Подробности</button>
         </div>
@@ -363,7 +364,7 @@
 
         <p class="eyebrow">Drivee</p>
         <h2 class="sheet__title" id="details-title">О прототипе</h2>
-        <p class="sheet__lead">Демо смены водителя по макету. Заказы и итоги — из данных кейса, карта и часть полей пока заглушки.</p>
+        <p class="sheet__lead">Прототип воспроизводит смену из CSV, показывает заказы, озвучивает рекомендации и сохраняет действия в журнал.</p>
 
         <div class="details-facts">
           <span>Смена 63353</span>
@@ -387,7 +388,7 @@
         <div class="voice-body" id="voice-body">
           <p class="eyebrow">Голосовой помощник</p>
           <h2 class="sheet__title" id="voice-title">Скажите команду</h2>
-          <p class="voice-sub" id="voice-sub">Демо-режим: распознавание и ИИ подключим на следующем этапе.</p>
+          <p class="voice-sub" id="voice-sub">Произнесите команду. Помощник ответит голосом и сохранит её в журнал.</p>
 
           <div class="voice-stage" id="voice-stage">
             <span class="voice-ring voice-ring--one" aria-hidden="true"></span>
@@ -417,7 +418,7 @@
             <button class="voice-again" type="button" id="voice-again">Спросить ещё раз</button>
           </div>
 
-          <p class="voice-note">Голос, ИИ и запись в <code>log.csv</code> — следующий этап.</p>
+          <p class="voice-note">Распознавание речи работает через браузер. Команды и ответы сохраняются в <code>log.csv</code>.</p>
         </div>
       </section>
     </div>
