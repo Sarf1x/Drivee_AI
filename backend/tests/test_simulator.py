@@ -522,3 +522,30 @@ def test_csv_diagnostics_reports_missing_core_file(tmp_path):
 
     assert report["ready"] is False
     assert any("orders.csv" in error for error in report["errors"])
+
+
+def test_csv_diagnostics_warn_when_recommendation_columns_are_missing(tmp_path):
+    pd.DataFrame([
+        {"shift_id": 10, "driver_id": 20, "ts": "2026-12-01 10:00:00"}
+    ]).to_csv(tmp_path / "feed_snapshots.csv", index=False)
+    pd.DataFrame([{"order_id": 100}]).to_csv(tmp_path / "orders.csv", index=False)
+
+    diagnostics = ShiftSimulator(data_dir=tmp_path).diagnostics()
+
+    assert diagnostics["ready"] is True
+    assert diagnostics["recommendations_ready"] is False
+    assert diagnostics["errors"] == []
+    assert diagnostics["warnings"]
+    assert any("smart_notifications.csv" in warning for warning in diagnostics["warnings"])
+
+
+def test_csv_diagnostics_reject_when_required_feed_columns_are_missing(tmp_path):
+    pd.DataFrame([{"shift_id": 10, "ts": "2026-12-01 10:00:00"}]).to_csv(
+        tmp_path / "feed_snapshots.csv", index=False
+    )
+    pd.DataFrame([{"order_id": 100}]).to_csv(tmp_path / "orders.csv", index=False)
+
+    diagnostics = ShiftSimulator(data_dir=tmp_path).diagnostics()
+
+    assert diagnostics["ready"] is False
+    assert any("driver_id" in error for error in diagnostics["errors"])
