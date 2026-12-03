@@ -463,26 +463,9 @@
   }
 
   function finishTrip() {
-    const trip = state.activeTrip;
-    const price = trip?.price;
-
-    if (trip && state.today) {
-      state.today.earnings += trip.price;
-      state.today.rides += 1;
-      state.today.workMinutes += Math.max(
-        1,
-        Math.round(trip.tripDurationS / 60)
-      );
-      renderShiftNumbers();
-    }
-
     state.activeTrip = null;
     navigate("orders");
-    showToast(
-      price
-        ? `Поездка завершена · +${formatInteger(price)} ₽`
-        : "Поездка завершена"
-    );
+    showToast("Симуляция поездки завершена. Итоговая выплата в финальных CSV отсутствует.");
   }
 
   function openSummary() {
@@ -743,12 +726,12 @@
     const today = state.today;
     if (!today) return;
 
-    els.incomeAmount.textContent = formatInteger(today.earnings);
-    els.incomeRides.textContent = String(today.rides);
-    els.incomeHours.textContent = formatHoursMinutes(today.workMinutes);
+    els.incomeAmount.textContent = today.earnings == null ? "—" : formatInteger(today.earnings);
+    els.incomeRides.textContent = today.rides == null ? "—" : String(today.rides);
+    els.incomeHours.textContent = today.workMinutes == null ? "—" : formatHoursMinutes(today.workMinutes);
 
-    els.summaryEarnings.textContent = formatInteger(today.earnings);
-    els.summaryRides.textContent = String(today.rides);
+    els.summaryEarnings.textContent = today.earnings == null ? "—" : formatInteger(today.earnings);
+    els.summaryRides.textContent = today.rides == null ? "—" : String(today.rides);
     els.summaryWork.textContent = formatHoursMinutes(today.workMinutes);
     els.summaryIdle.textContent = formatHoursMinutes(today.idleMinutes);
     els.summaryAdvice.textContent = today.advice;
