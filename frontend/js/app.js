@@ -944,48 +944,89 @@
     els.voiceAnswerText.textContent = "";
   }
 
-  function startVoice(command) {
+  async function startVoice(command, realTs) {
     if (state.voiceBusy) return;
 
-    const chosen = command || "Сколько я заработал?";
+    const chosen = String(command || "").trim();
+    if (!chosen) return;
     state.voiceBusy = true;
-
     els.voiceResult.hidden = true;
     els.voiceOpenSmart.hidden = true;
     els.voiceSheet.classList.remove("has-result");
     els.voiceSheet.classList.add("is-listening");
-    els.voiceTitle.textContent = "Слушаю…";
-    els.voiceSub.textContent =
-      "Говорите — это демо, звук никуда не отправляется.";
-    els.voiceState.textContent = "Слушаю ваш голос";
+    els.voiceTitle.textContent = "Обрабатываю…";
+    els.voiceSub.textContent = "Команда отправлена помощнику.";
+    els.voiceState.textContent = "Анализирую команду";
     els.voiceSaid.textContent = `«${chosen}»`;
 
-    const answerPromise = window.DriveeAPI.askAssistant(chosen);
+    const answerStartedAt = new Date().toISOString();
+    let answer;
+    try {
+      answer = await window.DriveeAPI.askAssistant(chosen, realTs || answerStartedAt);
+    } catch (error) {
+      answer = {intent: "offline", text: "Не удалось обработать команду. Проверьте соединение с сервером."};
+    }
 
-    window.clearTimeout(state.voiceTimer);
-    state.voiceTimer = window.setTimeout(async () => {
-      let answer;
-      try {
-        answer = await answerPromise;
-      } catch (error) {
-        answer = { text: "Не получилось ответить. Попробуйте ещё раз." };
-      }
-
-      if (overlays.voice.element.hidden) return;
-
-      els.voiceSheet.classList.remove("is-listening");
-      els.voiceSheet.classList.add("has-result");
-      els.voiceTitle.textContent = "Готово";
-      els.voiceSub.textContent =
-        "Это демо-ответ. Настоящее распознавание — следующий этап.";
-      els.voiceState.textContent = "Команда распознана";
-      els.voiceAnswerText.textContent = answer.text;
-      els.voiceOpenSmart.hidden = answer.intent !== "filter";
-      els.voiceResult.hidden = false;
+    if (overlays.voice.element.hidden) {
       state.voiceBusy = false;
-    }, 1450);
+      return;
+    }
+
+    els.voiceSheet.classList.remove("is-listening");
+    els.voiceSheet.classList.add("has-result");
+    els.voiceTitle.textContent = "Готово";
+    els.voiceSub.textContent = "Ответ сформирован.";
+    els.voiceState.textContent = "Команда обработана";
+    els.voiceAnswerText.textContent = answer.text || "Нет ответа.";
+    els.voiceOpenSmart.hidden = answer.intent !== "filter";
+    els.voiceResult.hidden = false;
+    state.voiceBusy = false;
+
+    if ("speechSynthesis" in window && answer.text) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(answer.text);
+      utterance.lang = "ru-RU";
+      utterance.rate = 1.08;
+      window.speechSynthesis.speak(utterance);
+    }
   }
 
+  function beginVoiceCapture() {
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) {
+      els.voiceSub.textContent = "Распознавание речи не поддерживается этим браузером. Используйте готовые команды ниже.";
+      return;
+    }
+    const recognition = new Recognition();
+    recognition.lang = "ru-RU";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.onstart = () => {
+      els.voiceTitle.textContent = "Слушаю…";
+      els.voiceSub.textContent = "Произнесите короткую команду.";
+      els.voiceState.textContent = "Слушаю ваш голос";
+      els.voiceSheet.classList.add("is-listening");
+    };
+    recognition.onresult = (event) => {
+      const phrase = event.results?.[0]?.[0]?.transcript || "";
+      const finishedAt = new Date().toISOString();
+      els.voiceSheet.classList.remove("is-listening");
+      startVoice(phrase, finishedAt);
+    };
+    recognition.onerror = () => {
+      els.voiceSheet.classList.remove("is-listening");
+      els.voiceState.textContent = "Не удалось распознать речь";
+      els.voiceSub.textContent = "Попробуйте ещё раз или выберите готовую команду.";
+    };
+    recognition.onend = () => {
+      els.voiceSheet.classList.remove("is-listening");
+    };
+    try {
+      recognition.start();
+    } catch (error) {
+      els.voiceSub.textContent = "Микрофон уже используется. Попробуйте ещё раз.";
+    }
+  }
 
 
   function bindEvents() {
