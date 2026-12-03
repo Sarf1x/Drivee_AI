@@ -67,6 +67,7 @@ class ShiftSimulator:
         self.logs: list[dict[str, Any]] = []
         self.announced_orders: set[str] = set()
         self.recommended_orders: set[str] = set()
+        self.accepted_order_ids: set[str] = set()
         self._available_shifts_cache_key: tuple[int, ...] | None = None
         self._available_shifts_cache: list[dict[str, Any]] | None = None
         self.historical_bids = pd.DataFrame(columns=["bid_ts", "bid_price", "source"])
@@ -439,6 +440,7 @@ class ShiftSimulator:
             self.logs = []
             self.announced_orders = set()
             self.recommended_orders = set()
+            self.accepted_order_ids = set()
             return self.state()
 
     @staticmethod
@@ -887,6 +889,10 @@ class ShiftSimulator:
                 self._append(shift_time, "driver", order_id, "command", bid, text, real_ts or now)
             if intent in {"accept", "skip"} and order_id:
                 self.recommended_orders.add(order_id)
+                if intent == "accept":
+                    self.accepted_order_ids.add(self._normalize_id(order_id))
+                else:
+                    self.accepted_order_ids.discard(self._normalize_id(order_id))
 
         return {
             "intent": intent,
@@ -909,6 +915,8 @@ class ShiftSimulator:
             normalized_order_id = self._normalize_id(order_id)
             if normalized_order_id not in self.orders:
                 raise ValueError("Заказ не относится к загруженной смене")
+            if normalized_order_id not in self.accepted_order_ids:
+                raise ValueError("Сначала примите заказ")
             if any(
                 row.get("action") == "trip_complete"
                 and self._normalize_id(row.get("order_id")) == normalized_order_id
@@ -955,6 +963,14 @@ class ShiftSimulator:
         if action not in allowed:
             raise ValueError("Недопустимый тип действия водителя")
         with self.lock:
+            normalized_order_id = self._normalize_id(order_id) if order_id else ""
+            if action in {"accept", "skip"} and normalized_order_id:
+                if normalized_order_id not in self.orders:
+                    raise ValueError("Заказ не относится к загруженной смене")
+                if action == "accept":
+                    self.accepted_order_ids.add(normalized_order_id)
+                else:
+                    self.accepted_order_ids.discard(normalized_order_id)
             shift_time = self.clock.strftime("%Y-%m-%d %H:%M:%S") if self.clock else ""
             self._append(shift_time, "driver", order_id, "command", bid, text, real_ts or datetime.now().isoformat(timespec="milliseconds"))
 
