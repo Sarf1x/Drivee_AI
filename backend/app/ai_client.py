@@ -1,4 +1,6 @@
+import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +33,80 @@ def ai_status() -> dict[str, Any]:
         ],
     }
 
+
+
+def interpret_driver_command(message: str) -> dict[str, Any] | None:
+    """Map a free-form driver utterance to a small, validated action vocabulary."""
+    api_key = os.getenv("YANDEX_API_KEY", "").strip()
+    folder_id = os.getenv("YANDEX_FOLDER_ID", "").strip()
+    model_uri = os.getenv("YANDEX_MODEL_URI", "").strip()
+    if not api_key or not folder_id:
+        raise RuntimeError("Не настроены YANDEX_API_KEY и YANDEX_FOLDER_ID в backend/.env.")
+
+    client = OpenAI(
+        api_key=api_key,
+        base_url="https://ai.api.cloud.yandex.net/v1",
+        project=folder_id,
+        timeout=15.0,
+        max_retries=0,
+    )
+    instructions = (
+        "Ты классификатор коротких голосовых команд водителя такси. "
+        "Определи только явно выраженное намерение. Не выполняй расчёты и не придумывай значения. "
+        "Верни только один JSON-объект без Markdown с полями intent, value, unit. "
+        "Допустимые intent: accept, skip, bid, min_price, max_pickup, exclude_region, "
+        "exclude_zone, reset_filters, question, unknown. "
+        "value — число или null. unit — km, m или null. "
+        "accept означает принять лучший подходящий заказ; skip — пропустить; "
+        "bid — предложить названную сумму; min_price — минимальная цена заказа; "
+        "max_pickup — максимальное расстояние подачи; exclude_region — не ездить за город; "
+        "exclude_zone — исключить указанную зону; reset_filters — снять все фильтры. "
+        "Вопросы и просьбы объяснить ситуацию классифицируй как question. "
+        "Если намерение неясно или сумма/расстояние отсутствует, используй unknown."
+    )
+    response = client.responses.create(
+        model=model_uri or f"gpt://{folder_id}/yandexgpt/latest",
+        input=f"{instructions}\n\nФраза водителя: {str(message).strip()}",
+    )
+    raw = getattr(response, "output_text", None) or ""
+    if not raw:
+        parts = []
+        for item in getattr(response, "output", []) or []:
+            for block in getattr(item, "content", []) or []:
+                value = getattr(block, "text", None)
+                if value:
+                    parts.append(value)
+        raw = "\n".join(parts)
+    match = re.search(r"\{.*\}", str(raw), flags=re.DOTALL)
+    if not match:
+        return None
+    try:
+        parsed = json.loads(match.group(0))
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    allowed = {
+        "accept", "skip", "bid", "min_price", "max_pickup",
+        "exclude_region", "exclude_zone", "reset_filters", "question", "unknown"
+    }
+    intent = str(parsed.get("intent", "unknown")).strip().lower()
+    if intent not in allowed:
+        return None
+    value = parsed.get("value")
+    if value is not None:
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            return None
+        if not (value > 0):
+            return None
+    unit = str(parsed.get("unit") or "").strip().lower()
+    if unit not in {"km", "m"}:
+        unit = None
+    if intent in {"bid", "min_price", "max_pickup", "exclude_zone"} and value is None:
+        return None
+    return {"intent": intent, "value": value, "unit": unit}
 
 def ask_ai(message: str) -> str:
     api_key = os.getenv("YANDEX_API_KEY", "").strip()
