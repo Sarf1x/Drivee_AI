@@ -168,6 +168,9 @@
           body: JSON.stringify({text: String(command || ""), real_ts: realTs || null})
         });
         currentState = await refreshState();
+        if (["accept", "skip"].includes(data.intent) && data.orderId) {
+          acceptedOrders.add(String(data.orderId));
+        }
         return data;
       } catch (error) {
         return {intent: "offline", text: error.message};
