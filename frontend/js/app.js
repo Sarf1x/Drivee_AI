@@ -1122,6 +1122,11 @@
       answer = {intent: "offline", text: "Не удалось обработать команду. Проверьте соединение с сервером."};
     }
 
+    if (answer.intent === "filter") {
+      await waitForSimulationIdle();
+      await loadFeed();
+    }
+
     if (overlays.voice.element.hidden) {
       state.voiceBusy = false;
       return;
@@ -1136,14 +1141,6 @@
     els.voiceOpenSmart.hidden = answer.intent !== "filter";
     els.voiceResult.hidden = false;
     state.voiceBusy = false;
-
-    window.DriveeAPI.logAssistantEvent(
-      "info",
-      answer.text || "Ответ помощника",
-      answer.orderId || null,
-      new Date().toISOString(),
-      answer.bid
-    ).catch(() => {});
 
     if (answer.intent === "accept" && answer.orderId && state.currentRoute !== "trip") {
       const order = state.orders.find(item => String(item.id) === String(answer.orderId))
