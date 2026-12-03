@@ -116,6 +116,7 @@
         radiusM: state.radiusM,
         orders: state.orders.filter(order => !acceptedOrders.has(String(order.id))).map(mapOrder),
         recommendation: recommendations.best,
+        finished: Boolean(state.finished),
         fatigue: {active: false}
       };
     },
