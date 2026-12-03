@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import re
 from pathlib import Path
@@ -7,6 +8,8 @@ from typing import Any
 from dotenv import load_dotenv
 from openai import OpenAI
 
+
+logger = logging.getLogger(__name__)
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ROOT_DIR = BACKEND_DIR.parent
@@ -129,17 +132,36 @@ def ask_ai(message: str) -> str:
         timeout=20.0,
         max_retries=0,
     )
+    model = model_uri or f"gpt://{folder_id}/yandexgpt-5.1"
     request: dict[str, Any] = {
         "input": str(message).strip(),
         "temperature": 0.3,
         "max_output_tokens": 900,
     }
     if prompt_id:
-        request["prompt"] = {"id": prompt_id}
+        # Keep the configured AI Studio prompt as the primary path. Saved
+        # configurations are still supported, but Yandex recommends migrating
+        # them to explicit request settings; retry with the same Yandex model
+        # if the saved configuration is missing, invalid, or no longer available.
+        try:
+            response = client.responses.create(prompt={"id": prompt_id}, **request)
+        except Exception:
+            logger.exception("Yandex AI saved prompt request failed; retrying with explicit model instructions")
+            response = client.responses.create(
+                model=model,
+                instructions=(
+                    "Ты — Drivee AI, интеллектуальный помощник водителя такси. "
+                    "Отвечай на русском языке, кратко и по делу. "
+                    "Используй только предоставленные данные приложения, не выдумывай "
+                    "заказы, цены, маршруты, доходы или действия. Если данных не хватает, "
+                    "честно сообщи об этом. Команды управления заказами не объявляй выполненными "
+                    "без подтверждения симулятора."
+                ),
+                **request,
+            )
     else:
-        request["model"] = model_uri or f"gpt://{folder_id}/yandexgpt-5.1"
+        response = client.responses.create(model=model, **request)
 
-    response = client.responses.create(**request)
     answer = getattr(response, "output_text", None)
 
     if not answer:
