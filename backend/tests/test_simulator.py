@@ -97,3 +97,16 @@ def test_missing_required_column_returns_clear_error(tmp_path):
     simulator = ShiftSimulator(data_dir=tmp_path)
     with pytest.raises(ValueError, match="отсутствуют столбцы"):
         simulator.load_shift("10")
+
+
+
+def test_load_shift_without_optional_smart_file_and_recommended_price(tmp_path):
+    make_data(tmp_path)
+    (tmp_path / "smart_notifications.csv").unlink()
+    orders = pd.read_csv(tmp_path / "orders.csv").drop(columns=["recommended_price"])
+    orders.to_csv(tmp_path / "orders.csv", index=False)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    state = simulator.load_shift("10")
+    assert state["notification"] is None
+    assert len(state["orders"]) == 2
+    assert simulator.recommendations()["best"] is not None
