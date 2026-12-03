@@ -1092,6 +1092,16 @@
           answer.bid
         ).catch(() => {});
       };
+      utterance.onend = () => {
+        if (answer.intent === "accept" && answer.orderId && state.currentRoute !== "trip") {
+          const order = state.orders.find(item => String(item.id) === String(answer.orderId))
+            || state.smart.data?.notification;
+          if (order) {
+            closeOverlay("voice");
+            startTrip(order);
+          }
+        }
+      };
       window.speechSynthesis.speak(utterance);
     } else {
       window.DriveeAPI.logAssistantEvent(
@@ -1101,6 +1111,14 @@
         new Date().toISOString(),
         answer.bid
       ).catch(() => {});
+      if (answer.intent === "accept" && answer.orderId && state.currentRoute !== "trip") {
+        const order = state.orders.find(item => String(item.id) === String(answer.orderId))
+          || state.smart.data?.notification;
+        if (order) {
+          closeOverlay("voice");
+          startTrip(order);
+        }
+      }
     }
   }
 
