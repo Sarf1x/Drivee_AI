@@ -245,7 +245,25 @@ class ShiftSimulator:
         if maximum is not None and pickup is not None and pickup > maximum * 1000:
             return True
         excluded = self.preferences["exclude_to_zone"]
-        return excluded is not None and str(order.get("toZone")) == str(excluded)
+        if excluded is None:
+            return False
+        target_zone = order.get("toZone")
+        if excluded == "other":
+            if target_zone is None:
+                return False
+            if str(target_zone).strip().lower() == "other":
+                return True
+            if not engine.stats.empty and "zone" in engine.stats.columns:
+                known_zones = set(
+                    pd.to_numeric(engine.stats["zone"], errors="coerce").dropna().astype(int).tolist()
+                )
+                try:
+                    target_number = int(float(target_zone))
+                except (TypeError, ValueError):
+                    return False
+                return target_number not in known_zones
+            return False
+        return str(target_zone) == str(excluded)
 
     def state(self) -> dict[str, Any]:
         with self.lock:
@@ -413,7 +431,7 @@ class ShiftSimulator:
                     is_kilometers = "км" in normalized or "километр" in normalized
                     self.preferences["max_pickup_km"] = max_pickup if is_kilometers else max_pickup / 1000
                     filter_changed = True
-                if any(term in normalized for term in ("в область не беру", "в область не еду", "в область не езжу", "не беру область", "не еду в область", "без области")):
+                if any(term in normalized for term in ("в область не беру", "в область не еду", "в область не езжу", "не беру область", "не еду в область", "без области", "за город не беру", "за город не еду", "пригород не беру", "за пределы города не еду")):
                     self.preferences["exclude_to_zone"] = "other"
                     filter_changed = True
                 zone_number = extract_number_after(
