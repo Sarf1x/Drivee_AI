@@ -91,11 +91,13 @@
       await ensureShift();
       const state = await request("/api/simulator/state").then(result => result.state);
       currentState = state;
+      const recommendations = await request("/api/simulator/recommendations");
       return {
         snapshotTs: state.clock,
         driverZone: state.driverZone,
         radiusM: state.radiusM,
         orders: state.orders.filter(order => !acceptedOrders.has(String(order.id))).map(mapOrder),
+        recommendation: recommendations.best,
         fatigue: {active: false}
       };
     },
@@ -122,8 +124,8 @@
           toZone: notification.toZone,
           tripDistanceM: notification.tripDistanceM,
           tripDurationS: notification.tripDurationS,
-          driverZone: notification.fromZone,
-          profitable: false
+          driverZone: notification.driverZone,
+          profitable: null
         },
         hidden: [],
         radiusM: state.radiusM,
