@@ -4,6 +4,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, JSONResponse
 
 from app.api.routes import router
 
@@ -37,12 +38,14 @@ app.include_router(router, prefix="/api", tags=["Помощник"])
 
 @app.get("/")
 def home():
-    return {
+    index = FRONTEND_DIR / "index.html"
+    if index.is_file():
+        return FileResponse(index)
+    return JSONResponse({
         "message": "Drivee AI API работает",
         "status": "success",
-        "version": app.version,
-        "frontend": FRONTEND_DIR.is_dir()
-    }
+        "version": app.version
+    })
 
 
 @app.get("/health")
