@@ -61,7 +61,7 @@ def simulator_load(request: ShiftLoadRequest):
 @router.get("/simulator/recommendations")
 def simulator_recommendations():
     try:
-        return {"status": "success", **simulator.recommendations()}
+        return {"status": "success", **simulator.recommendations(record_events=False)}
     except RuntimeError as error:
         raise HTTPException(status_code=409, detail=str(error))
 
