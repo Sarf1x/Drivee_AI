@@ -33,6 +33,7 @@
     voiceBusy: false,
     voiceTimer: null,
     simulationTimer: null,
+    simulationBusy: false,
     currentRoute: null,
     activeTrip: null,
     today: null,
@@ -325,7 +326,8 @@
   function startSimulationClock() {
     window.clearInterval(state.simulationTimer);
     state.simulationTimer = window.setInterval(async () => {
-      if (!state.feedLoaded || state.currentRoute === "start") return;
+      if (!state.feedLoaded || state.currentRoute === "start" || state.simulationBusy) return;
+      state.simulationBusy = true;
       try {
         await window.DriveeAPI.advance(1);
         await loadFeed();
@@ -349,6 +351,8 @@
         window.clearInterval(state.simulationTimer);
         state.simulationTimer = null;
         showToast("Симуляция смены завершена или недоступна");
+      } finally {
+        state.simulationBusy = false;
       }
     }, 1000);
   }
