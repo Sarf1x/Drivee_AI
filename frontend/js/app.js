@@ -380,9 +380,8 @@
 
   function announceRecommendation(order) {
     const orderId = String(order?.id ?? order?.orderId ?? "");
-    const announcementKey = order?.sentAt ? `${orderId}:${order.sentAt}` : orderId;
-    if (!orderId || state.announcedOrderIds.has(announcementKey) || state.currentRoute === "trip") return;
-    state.announcedOrderIds.add(announcementKey);
+    if (!orderId || state.announcedOrderIds.has(orderId) || state.currentRoute === "trip") return;
+    state.announcedOrderIds.add(orderId);
 
     const price = order.passengerPrice ?? order.price;
     const pickup = order.pickupM;
