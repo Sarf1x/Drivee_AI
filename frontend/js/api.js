@@ -82,6 +82,11 @@
       };
     },
 
+    async getRecommendations() {
+      const data = await request("/api/simulator/recommendations");
+      return data;
+    },
+
     async getFeed() {
       await ensureShift();
       const state = await request("/api/simulator/state").then(result => result.state);
