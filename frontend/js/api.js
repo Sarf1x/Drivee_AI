@@ -132,13 +132,13 @@
           .map(order => String(order.id))
       );
       const orders = state.orders
-        .filter(order => !acceptedOrders.has(String(order.id)))
+        .filter(order => !order.filtered && !acceptedOrders.has(String(order.id)))
         .map(mapOrder);
       const otherOrders = [];
       if (state.notification) {
         const notificationId = String(state.notification.id);
         const existsInFeed = state.orders.some(order => String(order.id) === notificationId);
-        if (!existsInFeed && !recommendedIds.has(notificationId) && !acceptedOrders.has(notificationId) && !otherOrders.some(order => order.id === notificationId)) {
+        if (!existsInFeed && !state.notification.filtered && !recommendedIds.has(notificationId) && !acceptedOrders.has(notificationId) && !otherOrders.some(order => order.id === notificationId)) {
           otherOrders.push({
             id: notificationId,
             price: nullableNumber(state.notification.passengerPrice),
@@ -149,7 +149,7 @@
           });
         }
       }
-      if (state.notification && revealedOrders.has(String(state.notification.id)) && !acceptedOrders.has(String(state.notification.id)) && !orders.some(order => order.id === String(state.notification.id))) {
+      if (state.notification && !state.notification.filtered && revealedOrders.has(String(state.notification.id)) && !acceptedOrders.has(String(state.notification.id)) && !orders.some(order => order.id === String(state.notification.id))) {
         orders.push(mapOrder({...state.notification, id: String(state.notification.id)}));
       }
       return {
