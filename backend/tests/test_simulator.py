@@ -218,3 +218,14 @@ def test_ten_demo_command_families_are_recognized(tmp_path):
     for command, expected in cases:
         result = simulator.command(command)
         assert result["intent"] == expected, command
+
+
+
+def test_numeric_ids_match_when_csv_contains_blank_ids(tmp_path):
+    make_data(tmp_path)
+    orders = pd.read_csv(tmp_path / "orders.csv")
+    orders.loc[len(orders)] = [pd.NA, pd.NA, pd.NA, pd.NA, pd.NA, pd.NA, pd.NA, pd.NA]
+    orders.to_csv(tmp_path / "orders.csv", index=False)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    state = simulator.load_shift("10")
+    assert [order["id"] for order in state["orders"]] == ["100", "101"]
