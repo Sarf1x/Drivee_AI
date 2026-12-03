@@ -28,6 +28,7 @@
     feed: null,
     orders: [],
     fatigueSnoozedUntil: 0,
+    announcedOrderIds: new Set(),
     fatigueTimer: null,
     voiceBusy: false,
     voiceTimer: null,
@@ -342,6 +343,7 @@
 
     if (options.reset) {
       await window.DriveeAPI.resetFeed();
+      state.announcedOrderIds.clear();
     }
 
     try {
@@ -350,6 +352,19 @@
       state.orders = feed.orders.slice();
       state.feedLoaded = true;
       renderFeed();
+      const recommendation = feed.recommendation;
+      if (recommendation && !state.announcedOrderIds.has(String(recommendation.id))) {
+        state.announcedOrderIds.add(String(recommendation.id));
+        const phrase = `Подходящий заказ. ${formatInteger(recommendation.passengerPrice)} рублей, подача ${formatDistancePlain(recommendation.pickupM)}. Рекомендую.`;
+        showToast(phrase);
+        if ("speechSynthesis" in window && state.currentRoute !== "trip") {
+          window.speechSynthesis.cancel();
+          const utterance = new SpeechSynthesisUtterance(phrase);
+          utterance.lang = "ru-RU";
+          utterance.rate = 1.12;
+          window.speechSynthesis.speak(utterance);
+        }
+      }
     } catch (error) {
       console.error("Feed loading failed:", error);
       showToast("Не удалось загрузить ленту заказов");
