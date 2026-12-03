@@ -2433,3 +2433,35 @@ ul {
   opacity: 0.55;
   pointer-events: none;
 }
+
+
+.voice-manual {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  width: 100%;
+  margin-top: 14px;
+}
+
+.voice-manual input {
+  min-width: 0;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid #e8e8e8;
+  border-radius: 12px;
+  background: #f7f7f7;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+.voice-manual input:focus {
+  outline: 2px solid var(--green);
+  outline-offset: 1px;
+}
+
+.voice-manual .btn {
+  min-height: 42px;
+  padding: 0 14px;
+  font-size: 12px;
+}
