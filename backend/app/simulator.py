@@ -920,6 +920,7 @@ class ShiftSimulator:
             completed = [
                 row for row in self.logs
                 if row.get("action") == "trip_complete"
+                and self._normalize_id(row.get("order_id")) in self.orders
                 and row.get("ts")
                 and self.start_clock.strftime("%Y-%m-%d %H:%M:%S") <= str(row["ts"]) <= self.clock.strftime("%Y-%m-%d %H:%M:%S")
             ]
