@@ -135,7 +135,9 @@
       const state = await request("/api/simulator/state").then(result => result.state);
       currentState = state;
       const notification = state.notification;
-      if (!notification) return {notification: null, hidden: [], ttlSeconds: 0};
+      if (!notification || acceptedOrders.has(String(notification.id))) {
+        return {notification: null, hidden: [], ttlSeconds: 0};
+      }
       const recommendations = await request("/api/simulator/recommendations");
       const scored = (recommendations.orders || []).find(item => String(item.id) === String(notification.id));
       if (!scored || !scored.recommend) return {notification: null, hidden: [], ttlSeconds: 0};
