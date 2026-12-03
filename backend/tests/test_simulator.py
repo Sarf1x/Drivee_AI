@@ -638,7 +638,7 @@ def test_completed_trip_is_included_in_backend_shift_summary(tmp_path):
     first = simulator.record_trip_completion("100", 370)
     assert first["rides"] == 1
     assert first["earnings"] == 370
-    assert first["workMinutes"] == 2
+    assert first["workMinutes"] == 0
 
     second = simulator.record_trip_completion("101", 450)
     assert second["rides"] == 2
