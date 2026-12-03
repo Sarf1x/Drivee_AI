@@ -368,8 +368,15 @@ def simulator_command(payload: CommandRequest, http_request: Request):
                     else "Yandex AI не настроен. Создайте backend/.env и укажите YANDEX_API_KEY и YANDEX_FOLDER_ID."
                 )
                 result["aiPowered"] = False
-            except Exception as error:
-                raise HTTPException(status_code=502, detail="Сервис Yandex AI временно недоступен.") from error
+            except Exception:
+                # External AI is optional: keep the simulator responsive and return
+                # a deterministic local fallback instead of failing the whole command.
+                result["text"] = (
+                    fallback_text
+                    if fallback_text and fallback_text != "Не распознал команду."
+                    else "Не удалось связаться с Yandex AI. Проверьте подключение и настройки backend/.env; основные команды симулятора продолжают работать."
+                )
+                result["aiPowered"] = False
         simulator.log_assistant("info", result.get("text", ""), result.get("orderId"), result.get("bid"))
         return {"status": "success", **result}
     except RuntimeError as error:
