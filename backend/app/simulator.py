@@ -779,7 +779,7 @@ class ShiftSimulator:
                 else:
                     answer = "Сейчас нет выбранного заказа."
             elif any(term in normalized for term in ("бери", "берём", "берем", "принять", "возьми", "согласен", "принимаю", "давай его")):
-                price_match = re.search(r"\\bза\\s+(\\d+(?:[.,]\\d+)?)", normalized)
+                price_match = re.search(r"\bза\s+(\d+(?:[.,]\d+)?)", normalized)
                 requested_price = float(price_match.group(1).replace(",", ".")) if price_match else None
                 candidates = [item for item in ranked if not item.get("filtered")]
                 target = next((item for item in candidates if self._number(item.get("passengerPrice")) == requested_price), None) if requested_price is not None else None
