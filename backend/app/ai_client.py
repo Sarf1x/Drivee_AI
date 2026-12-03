@@ -65,8 +65,10 @@ def interpret_driver_command(message: str) -> dict[str, Any] | None:
         "Если намерение неясно или сумма/расстояние отсутствует, используй unknown."
     )
     response = client.responses.create(
-        model=model_uri or f"gpt://{folder_id}/yandexgpt/latest",
+        model=model_uri or f"gpt://{folder_id}/yandexgpt-5.1",
         input=f"{instructions}\n\nФраза водителя: {str(message).strip()}",
+        temperature=0.0,
+        max_output_tokens=120,
     )
     raw = getattr(response, "output_text", None) or ""
     if not raw:
