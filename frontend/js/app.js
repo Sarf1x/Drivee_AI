@@ -1239,7 +1239,7 @@
             : "Yandex AI: добавьте YANDEX_API_KEY и YANDEX_FOLDER_ID в backend/.env."
         );
         els.csvDiagnostics.dataset.status = diagnostics.ready
-          ? diagnostics.recommendations_ready ? "success" : "warning"
+          ? diagnostics.recommendations_ready && aiStatus?.configured ? "success" : "warning"
           : "error";
         els.csvDiagnostics.textContent = messages.join(" · ");
       }
