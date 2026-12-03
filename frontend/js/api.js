@@ -73,7 +73,7 @@
       return {
         id: state.shiftId,
         driverId: state.driverId,
-        start: state.clock,
+        start: state.startClock,
         end: state.clock,
         rides: null,
         earnings: null,
