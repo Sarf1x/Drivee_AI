@@ -936,7 +936,7 @@
     els.voiceSheet.classList.remove("is-listening", "has-result");
     els.voiceTitle.textContent = "Скажите команду";
     els.voiceSub.textContent =
-      "Демо-режим: распознавание и ИИ подключим на следующем этапе.";
+      "Нажмите на микрофон и произнесите команду.";
     els.voiceState.textContent = "Нажмите на микрофон";
     els.voiceResult.hidden = true;
     els.voiceOpenSmart.hidden = true;
@@ -1112,14 +1112,14 @@
     if (els.voiceMic) {
       els.voiceMic.addEventListener("click", () => {
         if (els.voiceSheet.classList.contains("has-result")) resetVoice();
-        startVoice();
+        beginVoiceCapture();
       });
     }
 
     if (els.voiceAgain) {
       els.voiceAgain.addEventListener("click", () => {
         resetVoice();
-        startVoice();
+        beginVoiceCapture();
       });
     }
 
