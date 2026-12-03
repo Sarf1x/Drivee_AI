@@ -1,11 +1,13 @@
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from app.ai_client import ask_ai
 from app.analytics import engine
-
+from app.simulator import ShiftSimulator
 
 router = APIRouter()
+simulator = ShiftSimulator()
 
 
 class AssistantRequest(BaseModel):
@@ -24,6 +26,77 @@ class ZoneRecommendationRequest(BaseModel):
     current_zone: int
     hour: int = Field(ge=0, le=23)
     top_n: int = Field(default=5, ge=1, le=20)
+
+
+class ShiftLoadRequest(BaseModel):
+    shift_id: str = Field(min_length=1, max_length=100)
+    start_ts: str | None = None
+
+
+class AdvanceRequest(BaseModel):
+    seconds: int = Field(ge=0, le=3600)
+
+
+class CommandRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+    real_ts: str | None = None
+
+
+@router.get("/simulator/shifts")
+def simulator_shifts():
+    try:
+        return {"status": "success", "shifts": simulator.available_shifts()}
+    except (OSError, ValueError) as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@router.post("/simulator/load")
+def simulator_load(request: ShiftLoadRequest):
+    try:
+        return {"status": "success", "state": simulator.load_shift(request.shift_id, request.start_ts)}
+    except (OSError, ValueError) as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@router.get("/simulator/state")
+def simulator_state():
+    try:
+        return {"status": "success", "state": simulator.state()}
+    except RuntimeError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+
+
+@router.post("/simulator/advance")
+def simulator_advance(request: AdvanceRequest):
+    try:
+        return {"status": "success", "state": simulator.advance(request.seconds)}
+    except (RuntimeError, ValueError) as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@router.post("/simulator/command")
+def simulator_command(request: CommandRequest):
+    try:
+        return {"status": "success", **simulator.command(request.text, request.real_ts)}
+    except (RuntimeError, ValueError) as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@router.get("/simulator/logs")
+def simulator_logs():
+    return Response(
+        content=simulator.export_logs(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=log.csv"}
+    )
+
+
+@router.post("/simulator/logs/save")
+def simulator_save_logs():
+    try:
+        return {"status": "success", "path": simulator.save_logs()}
+    except OSError as error:
+        raise HTTPException(status_code=500, detail="Не удалось сохранить log.csv") from error
 
 
 @router.post("/assistant/message")
