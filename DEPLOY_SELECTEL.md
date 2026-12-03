@@ -126,8 +126,8 @@ docker compose logs --tail=100 caddy
 
 Проверить локально на сервере:
 ```bash
-curl -fsS http://127.0.0.1:8000/health
-curl -fsS http://127.0.0.1:8000/api/simulator/diagnostics
+docker compose exec -T app python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/health').read().decode())"
+curl -fsS https://ВАШ-ДОМЕН/api/simulator/diagnostics
 ```
 
 Затем откройте https://ВАШ-ДОМЕН/. Не используйте IP-адрес как публичный URL: автоматический сертификат Caddy рассчитан на домен.
