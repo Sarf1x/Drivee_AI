@@ -1274,14 +1274,28 @@
     }
   }
 
+  async function waitForSimulationIdle() {
+    const deadline = Date.now() + 10000;
+    while ((state.simulationBusy || state.loadingFeed) && Date.now() < deadline) {
+      await new Promise((resolve) => window.setTimeout(resolve, 40));
+    }
+  }
+
   function bindEvents() {
     if (els.startShift) {
       els.startShift.addEventListener("click", async () => {
         els.startShift.disabled = true;
+        window.clearInterval(state.simulationTimer);
+        state.simulationTimer = null;
+        stopSmartTimer();
         try {
+          await waitForSimulationIdle();
           const shiftId = els.shiftSelect?.value;
           if (shiftId === "__empty__" || !shiftId) {
             state.activeTrip = null;
+            state.feedLoaded = true;
+            state.loadingFeed = false;
+            state.today = null;
             state.smart.data = null;
             state.smart.empty = true;
             state.smart.expired = false;
@@ -1314,14 +1328,20 @@
             return;
           }
           if (!shiftId) throw new Error("Выберите смену из CSV");
-          await window.DriveeAPI.loadShift(shiftId);
+          state.feedLoaded = false;
+          state.loadingFeed = false;
+          state.feed = null;
+          state.orders = [];
+          state.today = null;
           state.lastFeedRenderKey = null;
           state.activeTrip = null;
           state.smart.expired = false;
+          state.smart.empty = true;
           state.smart.currentId = null;
           state.smart.data = null;
           state.smart.displayedIds.clear();
           state.announcedOrderIds.clear();
+          await window.DriveeAPI.loadShift(shiftId);
           state.fatigueSnoozedUntil = 0;
           window.clearTimeout(state.fatigueTimer);
           navigate("orders");
