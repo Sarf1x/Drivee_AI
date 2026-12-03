@@ -1,3 +1,4 @@
+import logging
 import os
 import threading
 import time
@@ -16,6 +17,7 @@ from app.dataset_loader import DatasetLoader
 from app.simulator import ShiftSimulator
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 simulator = ShiftSimulator()
 
 _AI_RATE_WINDOW = 60.0
@@ -368,15 +370,23 @@ def simulator_command(payload: CommandRequest, http_request: Request):
                     else "Yandex AI не настроен. Создайте backend/.env и укажите YANDEX_API_KEY и YANDEX_FOLDER_ID."
                 )
                 result["aiPowered"] = False
-            except Exception:
-                # External AI is optional: keep the simulator responsive and return
-                # a deterministic local fallback instead of failing the whole command.
+            except Exception as error:
+                logger.exception("Yandex AI request failed while processing simulator command")
+                provider_status = getattr(error, "status_code", None)
                 result["text"] = (
-                    fallback_text
-                    if fallback_text and fallback_text != "Не распознал команду."
-                    else "Не удалось связаться с Yandex AI. Проверьте подключение и настройки backend/.env; основные команды симулятора продолжают работать."
+                    "Не удалось получить ответ от обязательного ИИ-помощника Yandex AI. "
+                    "Проверьте подключение, права сервисного аккаунта и настройки модели. "
+                    "Подробности записаны в журнал сервера."
                 )
                 result["aiPowered"] = False
+                raise HTTPException(
+                    status_code=502,
+                    detail={
+                        "message": result["text"],
+                        "provider_status": provider_status,
+                        "error_type": type(error).__name__,
+                    },
+                ) from error
         simulator.log_assistant("info", result.get("text", ""), result.get("orderId"), result.get("bid"))
         return {"status": "success", **result}
     except RuntimeError as error:
