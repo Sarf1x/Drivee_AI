@@ -30,6 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check deployment script syntax
+        run: bash -n scripts/preflight_selectel.sh
       - run: docker build --tag drivee-ai:ci .
       - name: Validate Compose configuration
         run: |
