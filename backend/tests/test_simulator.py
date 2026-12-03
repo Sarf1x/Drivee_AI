@@ -141,3 +141,14 @@ def test_driver_actions_are_saved_to_log(tmp_path):
     assert [row["speaker"] for row in simulator.logs] == ["driver", "driver"]
     assert [row["action"] for row in simulator.logs] == ["accept", "skip"]
     assert "Принял заказ" in simulator.export_logs()
+
+
+
+def test_load_shift_when_feed_has_no_order_columns(tmp_path):
+    make_data(tmp_path)
+    feed = pd.read_csv(tmp_path / "feed_snapshots.csv").drop(columns=["order_ids", "pickup_m"])
+    feed.to_csv(tmp_path / "feed_snapshots.csv", index=False)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    state = simulator.load_shift("10")
+    assert state["orders"] == []
+    assert state["driverZone"] == 1
