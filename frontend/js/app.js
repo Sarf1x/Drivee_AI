@@ -1228,14 +1228,23 @@
     if (els.startShift) els.startShift.disabled = true;
     try {
       const diagnostics = await window.DriveeAPI.diagnostics();
+      let aiStatus = null;
+      try {
+        aiStatus = await window.DriveeAPI.aiStatus();
+      } catch (error) {
+        console.warn("Yandex AI status unavailable:", error);
+      }
       if (els.csvDiagnostics) {
         const messages = [...(diagnostics.errors || []), ...(diagnostics.warnings || [])];
+        messages.push(
+          aiStatus?.configured
+            ? "Yandex AI: ключ и Folder ID найдены; доступность API проверится при первом запросе."
+            : "Yandex AI: добавьте YANDEX_API_KEY и YANDEX_FOLDER_ID в backend/.env."
+        );
         els.csvDiagnostics.dataset.status = diagnostics.ready
           ? diagnostics.recommendations_ready ? "success" : "warning"
           : "error";
-        els.csvDiagnostics.textContent = messages.length
-          ? messages.join(" · ")
-          : "CSV готовы: смены и параметры заказов распознаны.";
+        els.csvDiagnostics.textContent = messages.join(" · ");
       }
       if (!diagnostics.ready) {
         els.shiftSelect.replaceChildren(new Option("Начать без CSV-файлов", "__empty__"));
