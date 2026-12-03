@@ -38,11 +38,11 @@ def extract_number_after(text: str, markers: tuple[str, ...]) -> float | None:
         if position < 0:
             continue
         tail = text[position + len(marker):]
-        match = re.search(r"(\\d+(?:[.,]\\d+)?)", tail)
+        match = re.search(r"(\d+(?:[.,]\d+)?)", tail)
         if match:
             return float(match.group(1).replace(",", "."))
         for word, value in NUMBER_WORDS.items():
-            if re.search(rf"\\b{word}\\b", tail):
+            if re.search(rf"\b{word}\b", tail):
                 return float(value)
     return None
 
