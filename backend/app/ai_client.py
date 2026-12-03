@@ -51,11 +51,15 @@ def ask_ai(message: str) -> str:
         timeout=20.0,
         max_retries=0,
     )
-    request: dict[str, Any] = {"input": str(message).strip()}
+    request: dict[str, Any] = {
+        "input": str(message).strip(),
+        "temperature": 0.3,
+        "max_output_tokens": 900,
+    }
     if prompt_id:
         request["prompt"] = {"id": prompt_id}
     else:
-        request["model"] = model_uri or f"gpt://{folder_id}/yandexgpt/latest"
+        request["model"] = model_uri or f"gpt://{folder_id}/yandexgpt-5.1"
 
     response = client.responses.create(**request)
     answer = getattr(response, "output_text", None)
