@@ -268,10 +268,10 @@ class ShiftSimulator:
 
     def command(self, text: str, real_ts: str | None = None) -> dict[str, Any]:
         started = time.perf_counter()
-        normalized = re.sub(r"\\s+", " ", str(text or "").strip().lower())
+        normalized = re.sub(r"\s+", " ", str(text or "").strip().lower())
         if not normalized:
             raise ValueError("Пустая команда")
-        match = re.search(r"(\\d+(?:[.,]\\d+)?)", normalized)
+        match = re.search(r"(\d+(?:[.,]\d+)?)", normalized)
         answer = "Понял."
         intent = "info"
         bid = None
