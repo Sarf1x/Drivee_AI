@@ -327,8 +327,9 @@
         await window.DriveeAPI.advance(1);
         await loadFeed();
         const smart = await window.DriveeAPI.getSmartNotification();
-        if (smart?.notification && !state.smart.expired && state.currentRoute !== "trip") {
+        if (smart?.notification && !state.smart.expired) {
           state.smart.data = smart;
+          announceRecommendation(smart.notification);
         }
       } catch (error) {
         window.clearInterval(state.simulationTimer);
@@ -336,6 +337,35 @@
         showToast("Симуляция смены завершена или недоступна");
       }
     }, 1000);
+  }
+
+  function announceRecommendation(order) {
+    const orderId = String(order?.id ?? order?.orderId ?? "");
+    if (!orderId || state.announcedOrderIds.has(orderId) || state.currentRoute === "trip") return;
+    state.announcedOrderIds.add(orderId);
+
+    const price = order.passengerPrice ?? order.price;
+    const pickup = order.pickupM;
+    const announceText = `Заказ ${formatInteger(price)} рублей, подача ${formatDistancePlain(pickup)}.`;
+    const recommendText = "Рекомендую взять.";
+    const phrase = `${announceText} ${recommendText}`;
+    showToast(phrase);
+
+    const logStart = (realTs) => {
+      window.DriveeAPI.logAssistantEvent("announce", announceText, orderId, realTs).catch(() => {});
+      window.DriveeAPI.logAssistantEvent("recommend", recommendText, orderId, realTs).catch(() => {});
+    };
+
+    if ("speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined") {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(phrase);
+      utterance.lang = "ru-RU";
+      utterance.rate = 1.12;
+      utterance.onstart = () => logStart(new Date().toISOString());
+      window.speechSynthesis.speak(utterance);
+    } else {
+      logStart(new Date().toISOString());
+    }
   }
 
   async function loadFeed(options = {}) {
@@ -353,19 +383,7 @@
       state.orders = feed.orders.slice();
       state.feedLoaded = true;
       renderFeed();
-      const recommendation = feed.recommendation;
-      if (recommendation && !state.announcedOrderIds.has(String(recommendation.id))) {
-        state.announcedOrderIds.add(String(recommendation.id));
-        const phrase = `Подходящий заказ. ${formatInteger(recommendation.passengerPrice)} рублей, подача ${formatDistancePlain(recommendation.pickupM)}. Рекомендую.`;
-        showToast(phrase);
-        if ("speechSynthesis" in window && state.currentRoute !== "trip") {
-          window.speechSynthesis.cancel();
-          const utterance = new SpeechSynthesisUtterance(phrase);
-          utterance.lang = "ru-RU";
-          utterance.rate = 1.12;
-          window.speechSynthesis.speak(utterance);
-        }
-      }
+      if (feed.recommendation) announceRecommendation(feed.recommendation);
     } catch (error) {
       console.error("Feed loading failed:", error);
       showToast("Не удалось загрузить ленту заказов");
