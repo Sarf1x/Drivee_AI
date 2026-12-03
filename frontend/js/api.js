@@ -145,18 +145,6 @@
             smartNotification: true
           });
         }
-        const notificationId = String(state.notification.id);
-        const alreadyListed = otherOrders.some(order => order.id === notificationId);
-        if (!alreadyListed && !recommendedIds.has(notificationId) && !acceptedOrders.has(notificationId)) {
-          otherOrders.push({
-            id: notificationId,
-            price: nullableNumber(state.notification.passengerPrice),
-            pickupM: nullableNumber(state.notification.pickupM),
-            filtered: Boolean(state.notification.filtered),
-            canEvaluate: [state.notification.passengerPrice, state.notification.pickupM, state.notification.tripDistanceM, state.notification.tripDurationS].every(value => value !== null && value !== undefined),
-            smartNotification: true
-          });
-        }
       }
       if (state.notification && revealedOrders.has(String(state.notification.id)) && !acceptedOrders.has(String(state.notification.id)) && !orders.some(order => order.id === String(state.notification.id))) {
         orders.push(mapOrder({...state.notification, id: String(state.notification.id)}));
