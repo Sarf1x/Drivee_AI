@@ -32,6 +32,21 @@ NUMBER_WORDS = {
 }
 
 
+def extract_number_after(text: str, markers: tuple[str, ...]) -> float | None:
+    for marker in markers:
+        position = text.find(marker)
+        if position < 0:
+            continue
+        tail = text[position + len(marker):]
+        match = re.search(r"(\\d+(?:[.,]\\d+)?)", tail)
+        if match:
+            return float(match.group(1).replace(",", "."))
+        for word, value in NUMBER_WORDS.items():
+            if re.search(rf"\\b{word}\\b", tail):
+                return float(value)
+    return None
+
+
 class ShiftSimulator:
     def __init__(self, data_dir: Path | None = None, log_path: Path | None = None):
         self.data_dir = data_dir or get_data_dir()
@@ -352,29 +367,43 @@ class ShiftSimulator:
             best = next((item for item in ranked if item.get("recommend")), None)
             top_order = ranked[0] if ranked else None
 
-            if any(term in normalized for term in ("только от", "минимум", "не меньше", "цена от")) and number is not None:
-                self.preferences["min_price"] = number
-                answer = f"Понял. От {int(self.preferences['min_price'])} рублей."
-                intent = "filter"
-            elif any(term in normalized for term in ("не дальше", "не больше", "подача не более", "максимум подачи")) and number is not None and any(term in normalized for term in ("км", "километр", "метр")):
-                distance = number
-                is_kilometers = "км" in normalized or "километр" in normalized
-                self.preferences["max_pickup_km"] = distance if is_kilometers else distance / 1000
-                answer = f"Понял. Подача до {self.preferences['max_pickup_km']:g} км."
-                intent = "filter"
-            elif any(term in normalized for term in ("в область не беру", "в область не еду", "в область не езжу", "не беру область", "не еду в область", "без области")):
-                self.preferences["exclude_to_zone"] = "other"
-                answer = "Понял. Без поездок в область."
-                intent = "filter"
-            elif any(term in normalized for term in ("не в зону", "исключи зону", "не еду в зону")) and match:
-                self.preferences["exclude_to_zone"] = match.group(1)
-                answer = f"Понял. Исключаю зону {match.group(1)}."
-                intent = "filter"
-            elif any(term in normalized for term in ("сброс", "убери фильтр", "сними ограничения", "без ограничений", "сбрось настройки")):
+            min_price = extract_number_after(
+                normalized,
+                ("только от", "заказы от", "минимум", "не меньше", "цена от")
+            )
+            max_pickup = extract_number_after(
+                normalized,
+                ("не дальше", "не больше", "подача не более", "подача до", "максимум подачи")
+            )
+            filter_changed = False
+
+            if any(term in normalized for term in ("сброс", "убери фильтр", "сними ограничения", "без ограничений", "сбрось настройки")):
                 self.preferences = {"min_price": None, "max_pickup_km": None, "exclude_to_zone": None}
-                answer = "Ограничения сброшены."
+                filter_changed = True
+            else:
+                if min_price is not None:
+                    self.preferences["min_price"] = min_price
+                    filter_changed = True
+                if max_pickup is not None and any(term in normalized for term in ("км", "километр", "метр")):
+                    is_kilometers = "км" in normalized or "километр" in normalized
+                    self.preferences["max_pickup_km"] = max_pickup if is_kilometers else max_pickup / 1000
+                    filter_changed = True
+                if any(term in normalized for term in ("в область не беру", "в область не еду", "в область не езжу", "не беру область", "не еду в область", "без области")):
+                    self.preferences["exclude_to_zone"] = "other"
+                    filter_changed = True
+                zone_number = extract_number_after(
+                    normalized,
+                    ("не в зону", "исключи зону", "не еду в зону")
+                )
+                if zone_number is not None:
+                    self.preferences["exclude_to_zone"] = str(int(zone_number))
+                    filter_changed = True
+
+            if filter_changed:
+                answer = "Понял. Ограничения обновлены."
                 intent = "filter"
             elif any(term in normalized for term in ("сколько я заработал", "мой заработок", "доход за смену", "сколько поездок")):
+any(term in normalized for term in ("сколько я заработал", "мой заработок", "доход за смену", "сколько поездок")):
                 answer = "В этом фрагменте нет итогов поездок. Точный заработок неизвестен."
             elif any(term in normalized for term in ("где больше заказов", "где сейчас спрос", "сколько заказов рядом", "что в ленте", "есть заказы")):
                 answer = f"В ленте {len(current['orders'])} заказов. Ваша зона {current['driverZone']}."
