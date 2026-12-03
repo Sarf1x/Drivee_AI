@@ -1407,13 +1407,28 @@
 
     if (els.incomeDetails) {
       els.incomeDetails.addEventListener("click", () => {
-        showToast("Подробности появятся позже");
+        const today = state.today;
+        if (!today) {
+          showToast("Сначала запустите смену, чтобы появились данные");
+          return;
+        }
+        const earnings = today.earnings == null ? "нет данных о доходе" : `${formatInteger(today.earnings)} ₽`;
+        const rides = today.rides == null ? "число поездок неизвестно" : `${today.rides} поездок`;
+        showToast(`За смену: ${earnings}, ${rides}`);
       });
     }
 
     if (els.summaryDetails) {
       els.summaryDetails.addEventListener("click", () => {
-        showToast("Подробности появятся позже");
+        const today = state.today;
+        if (!today) {
+          showToast("Итоги смены пока не загружены");
+          return;
+        }
+        const idle = today.idleMinutes == null
+          ? "время простоя не рассчитывается по имеющимся данным"
+          : `простой ${formatHoursMinutes(today.idleMinutes)}`;
+        showToast(`Работа: ${formatHoursMinutes(today.workMinutes)}, ${idle}`);
       });
     }
 
