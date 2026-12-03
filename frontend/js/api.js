@@ -153,7 +153,7 @@
           tripDistanceM: notification.tripDistanceM,
           tripDurationS: notification.tripDurationS,
           driverZone: notification.driverZone,
-          profitable: true,
+          profitable: null,
           score: scored.score,
           recommendation: true
         },
