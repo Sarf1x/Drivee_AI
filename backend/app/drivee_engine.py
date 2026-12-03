@@ -21,6 +21,8 @@ class DriveeEngine:
         for column in ("zone", "hour", "orders", "driver_slots", "demand_per_driver", "score"):
             if column in self.stats:
                 self.stats[column] = pd.to_numeric(self.stats[column], errors="coerce")
+        if "slot_start" in self.stats:
+            self.stats["slot_start"] = pd.to_datetime(self.stats["slot_start"], errors="coerce")
 
         for column in ("zone_a", "zone_b", "distance_km"):
             if column in self.distances:
@@ -73,13 +75,25 @@ class DriveeEngine:
             "total_time_min": round(total_time_min, 2)
         }
 
-    def get_zone_recommendations(self, current_zone, hour, top_n=5):
+    def get_zone_recommendations(self, current_zone, hour, top_n=5, current_ts=None):
         columns = ["zone", "score", "distance_km", "recommendation_score", "demand_per_driver"]
         if self.stats.empty or "zone" not in self.stats.columns:
             return pd.DataFrame(columns=columns)
 
         candidates = self.stats.copy()
-        if "hour" in candidates.columns:
+        if current_ts is not None and "slot_start" in candidates.columns:
+            moment = pd.to_datetime(current_ts, errors="coerce")
+            if pd.notna(moment):
+                last_completed_slot = moment.floor("15min") - pd.Timedelta(minutes=15)
+                slot_values = pd.to_datetime(candidates["slot_start"], errors="coerce")
+                eligible = candidates[slot_values <= last_completed_slot].copy()
+                if eligible.empty:
+                    candidates = eligible
+                else:
+                    eligible_slots = pd.to_datetime(eligible["slot_start"], errors="coerce")
+                    latest_slot = eligible_slots.max()
+                    candidates = eligible[eligible_slots == latest_slot].copy()
+        elif "hour" in candidates.columns:
             candidates = candidates[candidates["hour"].isna() | (candidates["hour"] == hour)]
 
         if "score" not in candidates.columns:

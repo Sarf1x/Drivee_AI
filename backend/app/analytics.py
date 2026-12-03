@@ -27,11 +27,11 @@ def aggregate_zone_demand(demand):
     frame["orders"] = pd.to_numeric(frame["orders"], errors="coerce")
     group_columns = ["zone"]
 
-    if "hour" in frame.columns:
+    if "slot_start" in frame.columns:
+        frame["slot_start"] = pd.to_datetime(frame["slot_start"], errors="coerce")
+        group_columns.append("slot_start")
+    elif "hour" in frame.columns:
         frame["hour"] = pd.to_numeric(frame["hour"], errors="coerce")
-        group_columns.append("hour")
-    elif "slot_start" in frame.columns:
-        frame["hour"] = pd.to_datetime(frame["slot_start"], errors="coerce").dt.hour
         group_columns.append("hour")
 
     driver_column = next(
@@ -44,6 +44,8 @@ def aggregate_zone_demand(demand):
         aggregations[driver_column] = "sum"
 
     result = frame.groupby(group_columns, dropna=True).agg(aggregations).reset_index()
+    if "slot_start" in result.columns:
+        result["hour"] = result["slot_start"].dt.hour
     if driver_column:
         denominator = result[driver_column].where(result[driver_column] > 0)
         result["demand_per_driver"] = (result["orders"] / denominator).fillna(result["orders"])
@@ -51,7 +53,9 @@ def aggregate_zone_demand(demand):
         result["demand_per_driver"] = result["orders"]
 
     values = pd.to_numeric(result["demand_per_driver"], errors="coerce")
-    if "hour" in result.columns:
+    if "slot_start" in result.columns:
+        maximum = values.groupby(result["slot_start"]).transform("max")
+    elif "hour" in result.columns:
         maximum = values.groupby(result["hour"]).transform("max")
     else:
         maximum = values.max()

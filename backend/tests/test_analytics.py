@@ -46,3 +46,19 @@ def test_aggregate_zone_demand_uses_order_and_driver_counts():
     assert zone_one["orders"] == 50
     assert zone_one["demand_per_driver"] == 2.5
     assert zone_one["score"] == 100
+
+
+
+def test_zone_demand_keeps_quarter_hour_intervals():
+    demand = pd.DataFrame([
+        {"zone": 1, "slot_start": "2025-01-01 10:00:00", "orders": 20, "drivers_in_feed": 10},
+        {"zone": 2, "slot_start": "2025-01-01 10:00:00", "orders": 10, "drivers_in_feed": 10},
+        {"zone": 1, "slot_start": "2025-01-01 10:15:00", "orders": 5, "drivers_in_feed": 10},
+        {"zone": 2, "slot_start": "2025-01-01 10:15:00", "orders": 30, "drivers_in_feed": 10},
+    ])
+
+    stats = analytics.aggregate_zone_demand(demand)
+
+    assert len(stats) == 4
+    first_slot = stats[stats["slot_start"] == pd.Timestamp("2025-01-01 10:00:00")]
+    assert first_slot.loc[first_slot["zone"] == 1, "score"].iloc[0] == 100

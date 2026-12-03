@@ -65,8 +65,9 @@ class ShiftSimulator:
         self.logs: list[dict[str, Any]] = []
         self.announced_orders: set[str] = set()
         self.recommended_orders: set[str] = set()
-        self._available_shifts_cache_key: tuple[int, int] | None = None
+        self._available_shifts_cache_key: tuple[int, ...] | None = None
         self._available_shifts_cache: list[dict[str, Any]] | None = None
+        self.historical_bids = pd.DataFrame(columns=["bid_ts", "bid_price", "source"])
 
     @staticmethod
     def _normalize_id(value: Any) -> str:
@@ -186,16 +187,59 @@ class ShiftSimulator:
         }
 
     def available_shifts(self) -> list[dict[str, Any]]:
-        path = self._path("feed_snapshots.csv")
-        stat = path.stat()
-        cache_key = (stat.st_size, stat.st_mtime_ns)
+        feed_path = self._path("feed_snapshots.csv")
+        feed_stat = feed_path.stat()
+        shifts_path = self.data_dir / "shifts.csv"
+        shifts_stat = shifts_path.stat() if shifts_path.is_file() else None
+        cache_key = (
+            feed_stat.st_size,
+            feed_stat.st_mtime_ns,
+            shifts_stat.st_size if shifts_stat else 0,
+            shifts_stat.st_mtime_ns if shifts_stat else 0
+        )
         if self._available_shifts_cache_key == cache_key and self._available_shifts_cache is not None:
             return [item.copy() for item in self._available_shifts_cache]
 
+        if shifts_stat is not None:
+            try:
+                encoding = detect_csv_encoding(shifts_path)
+                columns = set(pd.read_csv(shifts_path, encoding=encoding, nrows=0).columns)
+                required = {"shift_id", "driver_id", "shift_start", "shift_end"}
+                if required.issubset(columns):
+                    shifts = pd.read_csv(
+                        shifts_path,
+                        encoding=encoding,
+                        usecols=sorted(required),
+                        low_memory=False
+                    )
+                    shifts["shift_start"] = pd.to_datetime(shifts["shift_start"], errors="coerce")
+                    shifts["shift_end"] = pd.to_datetime(shifts["shift_end"], errors="coerce")
+                    shifts = shifts.dropna(subset=["shift_id", "driver_id", "shift_start", "shift_end"])
+                    result = []
+                    for row in shifts.to_dict("records"):
+                        shift_id = self._normalize_id(row["shift_id"])
+                        driver_id = self._normalize_id(row["driver_id"])
+                        if not shift_id or not driver_id:
+                            continue
+                        result.append({
+                            "shift_id": shift_id,
+                            "driver_id": driver_id,
+                            "start": row["shift_start"].strftime("%Y-%m-%d %H:%M:%S"),
+                            "end": row["shift_end"].strftime("%Y-%m-%d %H:%M:%S"),
+                            "snapshots": None
+                        })
+                    if result:
+                        result.sort(key=lambda item: (item["start"], item["shift_id"], item["driver_id"]))
+                        self._available_shifts_cache_key = cache_key
+                        self._available_shifts_cache = [item.copy() for item in result]
+                        return result
+            except (OSError, UnicodeError, ValueError, pd.errors.ParserError):
+                pass
+
         required = {"shift_id", "driver_id", "ts"}
         totals: dict[tuple[str, str], dict[str, Any]] = {}
-        for chunk in self._chunks(path, usecols=["shift_id", "driver_id", "ts"]):
-            self._validate_columns(chunk, path.name, required)
+        for chunk in self._chunks(feed_path, usecols=["shift_id", "driver_id", "ts"]):
+            self._validate_columns(chunk, feed_path.name, required)
             frame = chunk.dropna(subset=["ts", "shift_id", "driver_id"]).copy()
             frame["ts"] = pd.to_datetime(frame["ts"], errors="coerce")
             frame = frame.dropna(subset=["ts"])
@@ -324,6 +368,7 @@ class ShiftSimulator:
             self.start_clock = feed.iloc[0]["ts"].to_pydatetime()
             self.clock = self.start_clock
             self.end_clock = feed.iloc[-1]["ts"].to_pydatetime()
+            self.historical_bids = self._load_historical_bids(self.start_clock)
             self.preferences = {"min_price": None, "max_pickup_km": None, "exclude_to_zone": None}
             self.logs = []
             self.announced_orders = set()
@@ -337,6 +382,54 @@ class ShiftSimulator:
             return number if pd.notna(number) else None
         except (TypeError, ValueError):
             return None
+
+
+    def _load_historical_bids(self, before_ts: datetime) -> pd.DataFrame:
+        path = self.data_dir / "bids.csv"
+        if not path.is_file():
+            return pd.DataFrame(columns=["bid_ts", "bid_price", "source"])
+        try:
+            encoding = detect_csv_encoding(path)
+            columns = set(pd.read_csv(path, encoding=encoding, nrows=0).columns)
+            required = {"bid_ts", "bid_price"}
+            if not required.issubset(columns):
+                return pd.DataFrame(columns=["bid_ts", "bid_price", "source"])
+            usecols = sorted(required | ({"source"} & columns))
+            parts = []
+            for chunk in self._chunks(path, usecols=usecols):
+                chunk["bid_ts"] = pd.to_datetime(chunk["bid_ts"], errors="coerce")
+                chunk["bid_price"] = pd.to_numeric(chunk["bid_price"], errors="coerce")
+                chunk = chunk[
+                    (chunk["bid_ts"] < pd.Timestamp(before_ts))
+                    & (chunk["bid_price"] > 0)
+                ]
+                if not chunk.empty:
+                    parts.append(chunk)
+            if not parts:
+                return pd.DataFrame(columns=["bid_ts", "bid_price", "source"])
+            result = pd.concat(parts, ignore_index=True)
+            if "source" not in result.columns:
+                result["source"] = pd.NA
+            return result[["bid_ts", "bid_price", "source"]].sort_values("bid_ts").reset_index(drop=True)
+        except (OSError, UnicodeError, ValueError, pd.errors.ParserError):
+            return pd.DataFrame(columns=["bid_ts", "bid_price", "source"])
+
+    def _historical_bid_reference(self, source: str | None = None) -> dict[str, int] | None:
+        bids = self.historical_bids
+        if bids.empty:
+            return None
+        if source and "source" in bids.columns:
+            selected = bids[bids["source"].astype(str).str.lower() == source.lower()]
+            if not selected.empty:
+                bids = selected
+        values = pd.to_numeric(bids["bid_price"], errors="coerce").dropna()
+        values = values[values > 0]
+        if values.empty:
+            return None
+        return {
+            "median": int(round(float(values.median()))),
+            "count": int(values.count())
+        }
 
     def _payload(self, order_id: str, pickup: Any) -> dict[str, Any] | None:
         row = self.orders.get(str(order_id))
@@ -533,8 +626,13 @@ class ShiftSimulator:
                     if stats.empty or "zone" not in stats.columns:
                         answer = "В репозитории нет доступной статистики спроса по зонам."
                     else:
-                        hour = datetime.now().hour
-                        if "hour" in stats.columns:
+                        if "slot_start" in stats.columns:
+                            slots = pd.to_datetime(stats["slot_start"], errors="coerce")
+                            latest_slot = slots.max()
+                            if pd.notna(latest_slot):
+                                stats = stats[slots == latest_slot]
+                        elif "hour" in stats.columns:
+                            hour = datetime.now().hour
                             stats["hour"] = pd.to_numeric(stats["hour"], errors="coerce")
                             hourly = stats[stats["hour"] == hour]
                             if not hourly.empty:
@@ -543,17 +641,14 @@ class ShiftSimulator:
                             "demand_per_driver" if "demand_per_driver" in stats.columns else "orders"
                         )
                         stats[score_column] = pd.to_numeric(stats[score_column], errors="coerce")
-                        stats = stats.dropna(subset=["zone", score_column]).sort_values(score_column, ascending=False)
-                        top = stats.drop_duplicates("zone").head(3)
+                        top = stats.sort_values(score_column, ascending=False).drop_duplicates("zone").head(3)
                         if top.empty:
-                            answer = "В CSV нет подходящих данных о спросе для текущего времени."
+                            answer = "По историческим данным не удалось определить зоны спроса."
                         else:
-                            zones = []
-                            for _, row in top.iterrows():
-                                zone = self._normalize_id(row.get("zone"))
-                                value = self._number(row.get(score_column))
-                                zones.append(f"зона {zone}" + (f" (оценка {value:.1f})" if value is not None else ""))
-                            answer = "По исторической статистике CSV для текущего часа высокий спрос ожидается в " + ", ".join(zones) + ". Это не онлайн-данные о заказах."
+                            places = []
+                            for row in top.to_dict("records"):
+                                places.append(f"зона {self._normalize_id(row.get('zone'))}")
+                            answer = "По последнему доступному интервалу статистики больше спроса в " + ", ".join(places) + "."
                 elif any(term in normalized for term in ("какая зона", "в какой зоне", "где я", "моя зона")):
                     answer = "Текущая зона неизвестна: файл с активной лентой смены не загружен."
                 elif any(term in normalized for term in ("сколько я заработал", "сколько заработал", "мой заработок", "доход за смену", "сколько поездок")):
@@ -627,7 +722,8 @@ class ShiftSimulator:
                     zones = engine.get_zone_recommendations(
                         current_zone=int(driver_zone),
                         hour=self.clock.hour,
-                        top_n=1
+                        top_n=1,
+                        current_ts=self.clock
                     )
                     if zones.empty:
                         answer = "По статистике не удалось выбрать другую зону."
@@ -650,9 +746,18 @@ class ShiftSimulator:
                     suggested = best.get("recommendedPrice")
                     order_id = str(best["id"])
                     if suggested is not None:
-                        answer = f"Заказ {int(price)} рублей. Ориентир приложения {int(suggested)} рублей. Победу ставки предсказать нельзя."
+                        answer = f"Заказ {int(price)} рублей. Ориентир приложения {int(suggested)} рублей."
                     else:
-                        answer = f"Заказ {int(price)} рублей. Данных о ставках конкурентов нет."
+                        answer = f"Заказ {int(price)} рублей."
+                    notification = current.get("notification")
+                    source = "smartnotif" if notification and str(notification.get("id")) == order_id else "feed"
+                    reference = self._historical_bid_reference(source)
+                    if reference:
+                        answer += (
+                            f" По {reference['count']} прошлым ставкам из этого источника "
+                            f"медиана составила {reference['median']} рублей."
+                        )
+                    answer += " Это исторический ориентир, не прогноз победы."
                 else:
                     answer = "Сейчас нет подходящего заказа."
             elif any(term in normalized for term in ("ставь", "поставь", "предложи", "моя цена", "моя ставка", "ставка")) and number is not None:

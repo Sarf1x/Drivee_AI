@@ -115,7 +115,14 @@ def _build_driver_ai_input(message: str) -> str:
         )
         if value_column in stats.columns:
             stats[value_column] = pd.to_numeric(stats[value_column], errors="coerce")
-            if "hour" in stats.columns:
+            if "slot_start" in stats.columns and simulator.clock is not None:
+                slots = pd.to_datetime(stats["slot_start"], errors="coerce")
+                completed_slot = simulator.clock.floor("15min") - pd.Timedelta(minutes=15)
+                eligible = stats[slots <= completed_slot]
+                if not eligible.empty:
+                    eligible_slots = pd.to_datetime(eligible["slot_start"], errors="coerce")
+                    stats = eligible[eligible_slots == eligible_slots.max()]
+            elif "hour" in stats.columns:
                 hour = simulator.clock.hour if simulator.clock else datetime.now().hour
                 stats["hour"] = pd.to_numeric(stats["hour"], errors="coerce")
                 hourly = stats[stats["hour"].isna() | (stats["hour"] == hour)]
