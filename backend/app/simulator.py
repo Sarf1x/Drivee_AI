@@ -80,24 +80,32 @@ class ShiftSimulator:
             feed_path = self._path("feed_snapshots.csv")
             smart_path = self.data_dir / "smart_notifications.csv"
             orders_path = self._path("orders.csv")
-            feed_required = {"shift_id", "driver_id", "ts", "driver_zone", "radius_m", "order_ids", "pickup_m"}
-            smart_required = {"shift_id", "driver_id", "order_id", "sent_ts", "driver_zone", "price", "pickup_m", "wave"}
+            feed_required = {"shift_id", "driver_id", "ts"}
+            feed_optional = {"driver_zone", "radius_m", "order_ids", "pickup_m"}
+            smart_required = {"shift_id", "order_id", "sent_ts"}
+            smart_optional = {"driver_id", "driver_zone", "price", "pickup_m", "wave"}
             feed_parts, smart_parts = [], []
             for chunk in self._chunks(feed_path):
                 self._validate_columns(chunk, feed_path.name, feed_required)
+                for column in feed_optional:
+                    if column not in chunk.columns:
+                        chunk[column] = pd.NA
                 part = chunk[chunk["shift_id"].astype(str) == str(shift_id)]
                 if not part.empty:
                     feed_parts.append(part)
             if smart_path.is_file():
                 for chunk in self._chunks(smart_path):
                     self._validate_columns(chunk, smart_path.name, smart_required)
+                    for column in smart_optional:
+                        if column not in chunk.columns:
+                            chunk[column] = pd.NA
                     part = chunk[chunk["shift_id"].astype(str) == str(shift_id)]
                     if not part.empty:
                         smart_parts.append(part)
             if not feed_parts:
                 raise ValueError(f"Смена {shift_id} не найдена в снимках ленты")
             feed = pd.concat(feed_parts, ignore_index=True)
-            smart = pd.concat(smart_parts, ignore_index=True) if smart_parts else pd.DataFrame(columns=sorted(smart_required))
+            smart = pd.concat(smart_parts, ignore_index=True) if smart_parts else pd.DataFrame(columns=sorted(smart_required | smart_optional))
             feed["ts"] = pd.to_datetime(feed["ts"], errors="coerce")
             if not smart.empty:
                 smart["sent_ts"] = pd.to_datetime(smart["sent_ts"], errors="coerce")
@@ -116,16 +124,18 @@ class ShiftSimulator:
                 order_ids.update(item for item in value.split(";") if item)
             if not smart.empty:
                 order_ids.update(smart["order_id"].dropna().astype(str))
-            order_required = {"order_id", "created_ts", "from_zone", "to_zone", "trip_distance_m", "trip_duration_s", "passenger_price"}
+            order_required = {"order_id"}
+            order_optional = {"created_ts", "from_zone", "to_zone", "trip_distance_m", "trip_duration_s", "passenger_price", "recommended_price"}
             order_parts = []
             for chunk in self._chunks(orders_path):
                 self._validate_columns(chunk, orders_path.name, order_required)
-                if "recommended_price" not in chunk.columns:
-                    chunk["recommended_price"] = pd.NA
+                for column in order_optional:
+                    if column not in chunk.columns:
+                        chunk[column] = pd.NA
                 part = chunk[chunk["order_id"].astype(str).isin(order_ids)]
                 if not part.empty:
                     order_parts.append(part)
-            orders = pd.concat(order_parts, ignore_index=True) if order_parts else pd.DataFrame(columns=sorted(order_required))
+            orders = pd.concat(order_parts, ignore_index=True) if order_parts else pd.DataFrame(columns=sorted(order_required | order_optional))
             self.orders = {str(row["order_id"]): row for row in orders.to_dict("records")}
             self.frames = {"feed": feed, "smart": smart}
             self.shift_id = str(shift_id)
@@ -194,8 +204,11 @@ class ShiftSimulator:
                 active = smart[(smart["sent_ts"] <= pd.Timestamp(self.clock)) & (smart["sent_ts"] + pd.Timedelta(seconds=6) >= pd.Timestamp(self.clock))]
                 if not active.empty:
                     row = active.iloc[-1]
-                    notification = self._payload(str(row["order_id"]), row["pickup_m"])
+                    notification = self._payload(str(row["order_id"]), row.get("pickup_m"))
                     if notification:
+                        notification_price = self._number(row.get("price"))
+                        if notification_price is not None:
+                            notification["passengerPrice"] = notification_price
                         notification["driverZone"] = self._number(row.get("driver_zone"))
                         sent = row["sent_ts"].to_pydatetime()
                         notification["sentAt"] = sent.strftime("%Y-%m-%d %H:%M:%S")
