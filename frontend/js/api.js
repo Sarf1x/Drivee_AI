@@ -73,6 +73,10 @@
       return request("/api/simulator/diagnostics");
     },
 
+    async aiStatus() {
+      return request("/api/assistant/status");
+    },
+
     async listShifts() {
       const result = await request("/api/simulator/shifts");
       return result.shifts || [];
