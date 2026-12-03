@@ -340,15 +340,16 @@
         const smart = await window.DriveeAPI.getSmartNotification();
         if (smart?.notification) {
           const smartId = String(smart.notification.id || smart.notification.orderId);
-          if (smartId !== state.smart.currentId) {
-            state.smart.currentId = smartId;
+          const smartEventId = `${smartId}:${smart.notification.sentAt || ""}`;
+          if (smartEventId !== state.smart.currentId) {
+            state.smart.currentId = smartEventId;
             state.smart.expired = false;
           }
           state.smart.data = smart;
           if (state.currentRoute !== "trip") {
             announceRecommendation(smart.notification);
-            if (state.currentRoute === "orders" && !state.smart.displayedIds.has(smartId)) {
-              state.smart.displayedIds.add(smartId);
+            if (state.currentRoute === "orders" && !state.smart.displayedIds.has(smartEventId)) {
+              state.smart.displayedIds.add(smartEventId);
               await openSmart();
             }
           }
@@ -365,8 +366,9 @@
 
   function announceRecommendation(order) {
     const orderId = String(order?.id ?? order?.orderId ?? "");
-    if (!orderId || state.announcedOrderIds.has(orderId) || state.currentRoute === "trip") return;
-    state.announcedOrderIds.add(orderId);
+    const announcementKey = order?.sentAt ? `${orderId}:${order.sentAt}` : orderId;
+    if (!orderId || state.announcedOrderIds.has(announcementKey) || state.currentRoute === "trip") return;
+    state.announcedOrderIds.add(announcementKey);
 
     const price = order.passengerPrice ?? order.price;
     const pickup = order.pickupM;
