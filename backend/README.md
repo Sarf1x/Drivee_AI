@@ -16,7 +16,7 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 
 ## Переменные окружения
 
-Создайте локальный файл конфигурации командой `cp backend/.env.example backend/.env`. Настоящие значения указываются только в `backend/.env`; сам шаблон `backend/.env.example` оставляйте без секретов. Обязательны `YANDEX_API_KEY` и `YANDEX_FOLDER_ID`. `YANDEX_PROMPT_ID` необязателен: если он пустой, используется `YANDEX_MODEL_URI` или модель по умолчанию `gpt://<folder_id>/yandexgpt/latest`. Файл `backend/.env` игнорируется Git. Проверить конфигурацию без раскрытия ключей можно через `GET /api/assistant/status`. После изменения `backend/.env` перезапустите сервер: переменные окружения загружаются при импорте AI-клиента.
+Создайте локальный файл конфигурации командой `cp backend/.env.example backend/.env`. Настоящие значения указываются только в `backend/.env`; сам шаблон `backend/.env.example` оставляйте без секретов. Обязательны `YANDEX_API_KEY` и `YANDEX_FOLDER_ID`. `YANDEX_PROMPT_ID` необязателен: если он пустой, используется `YANDEX_MODEL_URI` или модель по умолчанию `gpt://<folder_id>/yandexgpt-5.1`. Файл `backend/.env` игнорируется Git. Проверить конфигурацию без раскрытия ключей можно через `GET /api/assistant/status`. После изменения `backend/.env` перезапустите сервер: переменные окружения загружаются при импорте AI-клиента.
 
 `DRIVEE_DATA_DIR` задаёт каталог CSV вручную. Без этой переменной сервер автоматически проверяет папку `DriveeAI_data` на рабочем столе, в OneDrive, в каталоге проекта и использует встроенные справочные таблицы, если внешние данные не найдены.
 
