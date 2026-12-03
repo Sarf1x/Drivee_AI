@@ -223,7 +223,7 @@
             : ""
         }
          </span>`
-      : "";
+      : '<span class="rating rating--muted">Рейтинг не указан</span>';
 
     const label = `Взять заказ: ${zoneLabel(order.fromZone)} — ${zoneLabel(
       order.toZone
