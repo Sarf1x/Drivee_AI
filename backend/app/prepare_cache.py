@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from app.csv_runtime import detect_csv_encoding
 from app.simulator import ShiftSimulator
 
 
@@ -18,8 +19,7 @@ def build_feed_cache(data_dir: str | Path | None = None, chunksize: int = 100_00
 
     feed_path = simulator._path("feed_snapshots.csv")
     stat = feed_path.stat()
-    encoding = simulator._chunks
-    header = pd.read_csv(feed_path, nrows=0)
+    header = pd.read_csv(feed_path, encoding=detect_csv_encoding(feed_path), nrows=0)
     required = {"shift_id", "driver_id", "ts"}
     optional = {"driver_zone", "radius_m", "order_ids", "pickup_m"}
     missing = required - set(header.columns)
