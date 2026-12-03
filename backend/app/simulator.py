@@ -898,6 +898,48 @@ class ShiftSimulator:
             "latencyMs": round((time.perf_counter() - started) * 1000, 2)
         }
 
+    def record_trip_completion(self, order_id: str, amount: float, real_ts: str | None = None) -> dict[str, Any]:
+        if not order_id or len(str(order_id)) > 100:
+            raise ValueError("Некорректный идентификатор заказа")
+        if not pd.notna(amount) or float(amount) < 0:
+            raise ValueError("Некорректная сумма поездки")
+        with self.lock:
+            if self.clock is None or self.shift_id is None:
+                raise RuntimeError("Сначала загрузите смену")
+            shift_time = self.clock.strftime("%Y-%m-%d %H:%M:%S")
+            self._append(
+                shift_time, "driver", str(order_id), "trip_complete",
+                float(amount), "Поездка завершена", real_ts or datetime.now().isoformat(timespec="milliseconds")
+            )
+            return self.shift_summary()
+
+    def shift_summary(self) -> dict[str, Any]:
+        with self.lock:
+            if self.clock is None or self.start_clock is None:
+                raise RuntimeError("Сначала загрузите смену")
+            completed = [
+                row for row in self.logs
+                if row.get("action") == "trip_complete"
+                and row.get("ts")
+                and self.start_clock.strftime("%Y-%m-%d %H:%M:%S") <= str(row["ts"]) <= self.clock.strftime("%Y-%m-%d %H:%M:%S")
+            ]
+            earnings = sum(float(row.get("bid") or 0) for row in completed)
+            work_minutes = max(0, int((self.clock - self.start_clock).total_seconds() // 60))
+            return {
+                "shiftId": self.shift_id,
+                "start": self.start_clock.strftime("%Y-%m-%d %H:%M:%S"),
+                "end": self.clock.strftime("%Y-%m-%d %H:%M:%S"),
+                "earnings": round(earnings, 2),
+                "rides": len(completed),
+                "workMinutes": work_minutes,
+                "idleMinutes": None,
+                "advice": (
+                    "Доход и число поездок рассчитаны по завершённым поездкам текущей симуляции."
+                    if completed else
+                    "В этой смене пока нет завершённых поездок. Доход появится после завершения заказа."
+                ),
+            }
+
     def record_driver_event(self, action: str, text: str, order_id: str | None = None, bid: float | None = None, real_ts: str | None = None):
         allowed = {"accept", "skip", "bid"}
         if action not in allowed:
