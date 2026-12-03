@@ -1,30 +1,41 @@
-from pathlib import Path
-
 import pandas as pd
 
+from app.csv_runtime import load_csv
 from app.drivee_engine import DriveeEngine
 
 
-BASE_DIR = Path(__file__).resolve().parent
-
-STATS_PATH = BASE_DIR / "zone_stats.csv"
-DISTANCES_PATH = BASE_DIR / "zone_distances.csv"
-
-
 def load_engine():
-    if not STATS_PATH.exists():
-        raise FileNotFoundError(f"Файл не найден: {STATS_PATH}")
+    stats = load_csv("zone_stats.csv", optional=True)
+    distances = load_csv("zone_distances.csv", optional=True)
 
-    if not DISTANCES_PATH.exists():
-        raise FileNotFoundError(f"Файл не найден: {DISTANCES_PATH}")
+    if stats.empty:
+        demand = load_csv("zone_demand.csv", optional=True)
+        if not demand.empty and {"zone", "orders"}.issubset(demand.columns):
+            demand["orders"] = pd.to_numeric(demand["orders"], errors="coerce").fillna(0)
+            group_columns = ["zone"]
+            if "slot_start" in demand.columns:
+                demand["hour"] = pd.to_datetime(demand["slot_start"], errors="coerce").dt.hour
+                group_columns.append("hour")
+            aggregations = {"orders": "sum"}
+            if "drivers_in_feed" in demand.columns:
+                demand["drivers_in_feed"] = pd.to_numeric(
+                    demand["drivers_in_feed"], errors="coerce"
+                ).fillna(0)
+                aggregations["drivers_in_feed"] = "sum"
+            stats = demand.groupby(group_columns, dropna=True).agg(aggregations).reset_index()
+            if "drivers_in_feed" in stats.columns:
+                stats["demand_per_driver"] = (
+                    stats["orders"] / stats["drivers_in_feed"].replace(0, float("nan"))
+                )
+            else:
+                stats["demand_per_driver"] = stats["orders"]
+            maximum = stats["demand_per_driver"].max()
+            stats["score"] = (
+                stats["demand_per_driver"] / maximum * 100
+                if pd.notna(maximum) and maximum > 0 else 0
+            )
 
-    stats = pd.read_csv(STATS_PATH)
-    distances = pd.read_csv(DISTANCES_PATH)
-
-    return DriveeEngine(
-        stats=stats,
-        distances=distances
-    )
+    return DriveeEngine(stats=stats, distances=distances)
 
 
 engine = load_engine()
