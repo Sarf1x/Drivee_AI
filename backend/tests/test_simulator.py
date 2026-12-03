@@ -549,3 +549,17 @@ def test_csv_diagnostics_reject_when_required_feed_columns_are_missing(tmp_path)
 
     assert diagnostics["ready"] is False
     assert any("driver_id" in error for error in diagnostics["errors"])
+
+
+def test_zone_question_reports_unknown_zone_without_printing_none(tmp_path):
+    make_data(tmp_path)
+    feed = pd.read_csv(tmp_path / "feed_snapshots.csv")
+    feed["driver_zone"] = pd.NA
+    feed.to_csv(tmp_path / "feed_snapshots.csv", index=False)
+
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+    result = simulator.command("Какая зона?")
+
+    assert result["intent"] == "info"
+    assert result["text"] == "Не удалось определить вашу текущую зону."
