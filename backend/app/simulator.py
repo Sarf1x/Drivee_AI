@@ -179,6 +179,7 @@ class ShiftSimulator:
         return {
             "ready": not errors,
             "recommendations_ready": recommendation_fields,
+            "data_dir": str(self.data_dir),
             "checks": checks,
             "errors": errors,
             "warnings": warnings
@@ -232,8 +233,17 @@ class ShiftSimulator:
             feed_optional = {"driver_zone", "radius_m", "order_ids", "pickup_m"}
             smart_required = {"shift_id", "order_id", "sent_ts"}
             smart_optional = {"driver_id", "driver_zone", "price", "pickup_m", "wave"}
+            feed_columns = set(pd.read_csv(
+                feed_path, encoding=detect_csv_encoding(feed_path), nrows=0
+            ).columns)
+            missing_feed = feed_required - feed_columns
+            if missing_feed:
+                raise ValueError(
+                    f"{feed_path.name}: отсутствуют столбцы {', '.join(sorted(missing_feed))}"
+                )
+            feed_usecols = sorted(feed_required | (feed_optional & feed_columns))
             feed_parts, smart_parts = [], []
-            for chunk in self._chunks(feed_path):
+            for chunk in self._chunks(feed_path, usecols=feed_usecols):
                 self._validate_columns(chunk, feed_path.name, feed_required)
                 for column in feed_optional:
                     if column not in chunk.columns:
@@ -245,7 +255,8 @@ class ShiftSimulator:
                 smart_encoding = detect_csv_encoding(smart_path)
                 smart_columns = set(pd.read_csv(smart_path, encoding=smart_encoding, nrows=0).columns)
                 if smart_required.issubset(smart_columns):
-                    for chunk in self._chunks(smart_path):
+                    smart_usecols = sorted(smart_required | (smart_optional & smart_columns))
+                    for chunk in self._chunks(smart_path, usecols=smart_usecols):
                         for column in smart_optional:
                             if column not in chunk.columns:
                                 chunk[column] = pd.NA
@@ -287,8 +298,17 @@ class ShiftSimulator:
                 order_ids.update(smart["order_id"].dropna().map(self._normalize_id))
             order_required = {"order_id"}
             order_optional = {"created_ts", "from_zone", "to_zone", "trip_distance_m", "trip_duration_s", "passenger_price", "recommended_price"}
+            order_columns = set(pd.read_csv(
+                orders_path, encoding=detect_csv_encoding(orders_path), nrows=0
+            ).columns)
+            missing_order = order_required - order_columns
+            if missing_order:
+                raise ValueError(
+                    f"{orders_path.name}: отсутствуют столбцы {', '.join(sorted(missing_order))}"
+                )
+            order_usecols = sorted(order_required | (order_optional & order_columns))
             order_parts = []
-            for chunk in self._chunks(orders_path):
+            for chunk in self._chunks(orders_path, usecols=order_usecols):
                 self._validate_columns(chunk, orders_path.name, order_required)
                 for column in order_optional:
                     if column not in chunk.columns:

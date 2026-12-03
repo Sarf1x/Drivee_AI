@@ -2423,3 +2423,13 @@ ul {
     animation-delay: 0ms !important;
   }
 }
+
+
+.sheet--voice.is-processing .voice-state {
+  color: var(--green-ink);
+}
+
+.sheet--voice.is-processing .voice-chips {
+  opacity: 0.55;
+  pointer-events: none;
+}

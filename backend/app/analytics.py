@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import pandas as pd
 
 from app.csv_runtime import BASE_DIR, detect_csv_encoding, load_csv
@@ -14,7 +12,6 @@ def load_reference_csv(filename):
     fallback = BASE_DIR / filename
     if not fallback.is_file():
         return frame
-
     return pd.read_csv(
         fallback,
         encoding=detect_csv_encoding(fallback),
@@ -22,37 +19,49 @@ def load_reference_csv(filename):
     )
 
 
+def aggregate_zone_demand(demand):
+    if demand.empty or not {"zone", "orders"}.issubset(demand.columns):
+        return pd.DataFrame()
+
+    frame = demand.copy()
+    frame["orders"] = pd.to_numeric(frame["orders"], errors="coerce")
+    group_columns = ["zone"]
+
+    if "hour" in frame.columns:
+        frame["hour"] = pd.to_numeric(frame["hour"], errors="coerce")
+        group_columns.append("hour")
+    elif "slot_start" in frame.columns:
+        frame["hour"] = pd.to_datetime(frame["slot_start"], errors="coerce").dt.hour
+        group_columns.append("hour")
+
+    driver_column = next(
+        (name for name in ("drivers_in_feed", "driver_slots") if name in frame.columns),
+        None
+    )
+    aggregations = {"orders": "sum"}
+    if driver_column:
+        frame[driver_column] = pd.to_numeric(frame[driver_column], errors="coerce")
+        aggregations[driver_column] = "sum"
+
+    result = frame.groupby(group_columns, dropna=True).agg(aggregations).reset_index()
+    if driver_column:
+        denominator = result[driver_column].where(result[driver_column] > 0)
+        result["demand_per_driver"] = (result["orders"] / denominator).fillna(result["orders"])
+    else:
+        result["demand_per_driver"] = result["orders"]
+
+    values = pd.to_numeric(result["demand_per_driver"], errors="coerce")
+    maximum = values.max()
+    result["score"] = values / maximum * 100 if pd.notna(maximum) and maximum > 0 else 0
+    return result
+
+
 def load_engine():
-    stats = load_reference_csv("zone_stats.csv")
-    distances = load_reference_csv("zone_distances.csv")
-
+    demand = load_reference_csv("zone_demand.csv")
+    stats = aggregate_zone_demand(demand)
     if stats.empty:
-        demand = load_reference_csv("zone_demand.csv")
-        if not demand.empty and {"zone", "orders"}.issubset(demand.columns):
-            demand["orders"] = pd.to_numeric(demand["orders"], errors="coerce").fillna(0)
-            group_columns = ["zone"]
-            if "slot_start" in demand.columns:
-                demand["hour"] = pd.to_datetime(demand["slot_start"], errors="coerce").dt.hour
-                group_columns.append("hour")
-            aggregations = {"orders": "sum"}
-            if "drivers_in_feed" in demand.columns:
-                demand["drivers_in_feed"] = pd.to_numeric(
-                    demand["drivers_in_feed"], errors="coerce"
-                ).fillna(0)
-                aggregations["drivers_in_feed"] = "sum"
-            stats = demand.groupby(group_columns, dropna=True).agg(aggregations).reset_index()
-            if "drivers_in_feed" in stats.columns:
-                stats["demand_per_driver"] = (
-                    stats["orders"] / stats["drivers_in_feed"].replace(0, float("nan"))
-                )
-            else:
-                stats["demand_per_driver"] = stats["orders"]
-            maximum = stats["demand_per_driver"].max()
-            stats["score"] = (
-                stats["demand_per_driver"] / maximum * 100
-                if pd.notna(maximum) and maximum > 0 else 0
-            )
-
+        stats = load_reference_csv("zone_stats.csv")
+    distances = load_reference_csv("zone_distances.csv")
     return DriveeEngine(stats=stats, distances=distances)
 
 

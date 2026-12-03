@@ -29,3 +29,20 @@ def test_final_folder_reference_data_has_priority_over_packaged_fallback(tmp_pat
     stats = analytics.load_reference_csv("zone_stats.csv")
 
     assert stats["zone"].tolist() == [3]
+
+
+
+def test_aggregate_zone_demand_uses_order_and_driver_counts():
+    demand = pd.DataFrame([
+        {"zone": 1, "hour": 10, "orders": 30, "drivers_in_feed": 10},
+        {"zone": 1, "hour": 10, "orders": 20, "drivers_in_feed": 10},
+        {"zone": 2, "hour": 10, "orders": 20, "drivers_in_feed": 5},
+        {"zone": 1, "hour": 11, "orders": 50, "drivers_in_feed": 10},
+    ])
+
+    stats = analytics.aggregate_zone_demand(demand)
+
+    zone_one = stats[(stats["zone"] == 1) & (stats["hour"] == 10)].iloc[0]
+    assert zone_one["orders"] == 50
+    assert zone_one["demand_per_driver"] == 2.5
+    assert zone_one["score"] == 100

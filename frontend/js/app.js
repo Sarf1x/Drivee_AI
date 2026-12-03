@@ -32,6 +32,7 @@
     announcedOrderIds: new Set(),
     fatigueTimer: null,
     voiceBusy: false,
+    recognition: null,
     voiceTimer: null,
     simulationTimer: null,
     simulationBusy: false,
@@ -400,16 +401,7 @@
       await window.DriveeAPI.logAssistantEvent("recommend", recommendText, orderId, realTs);
     };
 
-    if ("speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined") {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(phrase);
-      utterance.lang = "ru-RU";
-      utterance.rate = 1.12;
-      utterance.onstart = () => logStart(new Date().toISOString()).catch(() => {});
-      window.speechSynthesis.speak(utterance);
-    } else {
-      logStart(new Date().toISOString()).catch(() => {});
-    }
+    logStart(new Date().toISOString()).catch(() => {});
   }
 
   async function loadFeed(options = {}) {
@@ -989,7 +981,16 @@
     entry.element.classList.add("is-open");
     window.clearTimeout(entry.hideTimer);
 
-    if (name === "voice") resetVoice();
+    if (name === "voice") {
+      if (state.recognition) {
+        try {
+          state.recognition.stop();
+        } catch (error) {
+          state.recognition = null;
+        }
+      }
+      resetVoice();
+    }
 
     window.requestAnimationFrame(() => {
       const dialog = $('[role="dialog"]', entry.element);
@@ -1060,7 +1061,14 @@
     state.voiceBusy = false;
     if (!els.voiceSheet) return;
 
-    els.voiceSheet.classList.remove("is-listening", "has-result");
+    if (state.recognition) {
+      try {
+        state.recognition.stop();
+      } catch (error) {
+        state.recognition = null;
+      }
+    }
+    els.voiceSheet.classList.remove("is-listening", "is-processing", "has-result");
     els.voiceTitle.textContent = "Скажите команду";
     els.voiceSub.textContent =
       "Нажмите на микрофон и произнесите команду.";
@@ -1080,7 +1088,8 @@
     els.voiceResult.hidden = true;
     els.voiceOpenSmart.hidden = true;
     els.voiceSheet.classList.remove("has-result");
-    els.voiceSheet.classList.add("is-listening");
+    els.voiceSheet.classList.remove("is-listening");
+    els.voiceSheet.classList.add("is-processing");
     els.voiceTitle.textContent = "Обрабатываю…";
     els.voiceSub.textContent = "Команда отправлена помощнику.";
     els.voiceState.textContent = "Анализирую команду";
@@ -1109,46 +1118,20 @@
     els.voiceResult.hidden = false;
     state.voiceBusy = false;
 
-    if ("speechSynthesis" in window && answer.text && state.currentRoute !== "trip") {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(answer.text);
-      utterance.lang = "ru-RU";
-      utterance.rate = 1.08;
-      utterance.onstart = () => {
-        window.DriveeAPI.logAssistantEvent(
-          "info",
-          answer.text,
-          answer.orderId || null,
-          new Date().toISOString(),
-          answer.bid
-        ).catch(() => {});
-      };
-      utterance.onend = () => {
-        if (answer.intent === "accept" && answer.orderId && state.currentRoute !== "trip") {
-          const order = state.orders.find(item => String(item.id) === String(answer.orderId))
-            || state.smart.data?.notification;
-          if (order) {
-            closeOverlay("voice");
-            startTrip(order);
-          }
-        }
-      };
-      window.speechSynthesis.speak(utterance);
-    } else {
-      window.DriveeAPI.logAssistantEvent(
-        "info",
-        answer.text || "Ответ помощника",
-        answer.orderId || null,
-        new Date().toISOString(),
-        answer.bid
-      ).catch(() => {});
-      if (answer.intent === "accept" && answer.orderId && state.currentRoute !== "trip") {
-        const order = state.orders.find(item => String(item.id) === String(answer.orderId))
-          || state.smart.data?.notification;
-        if (order) {
-          closeOverlay("voice");
-          startTrip(order);
-        }
+    window.DriveeAPI.logAssistantEvent(
+      "info",
+      answer.text || "Ответ помощника",
+      answer.orderId || null,
+      new Date().toISOString(),
+      answer.bid
+    ).catch(() => {});
+
+    if (answer.intent === "accept" && answer.orderId && state.currentRoute !== "trip") {
+      const order = state.orders.find(item => String(item.id) === String(answer.orderId))
+        || state.smart.data?.notification;
+      if (order) {
+        closeOverlay("voice");
+        startTrip(order);
       }
     }
   }
@@ -1156,40 +1139,70 @@
   function beginVoiceCapture() {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) {
-      els.voiceSub.textContent = "Распознавание речи не поддерживается этим браузером. Используйте готовые команды ниже.";
+      els.voiceState.textContent = "Распознавание недоступно";
+      els.voiceSub.textContent = "Этот браузер не поддерживает распознавание речи. Используйте готовые команды.";
       return;
     }
+    if (state.recognition) {
+      try {
+        state.recognition.stop();
+      } catch (error) {
+        state.recognition = null;
+      }
+    }
+
     const recognition = new Recognition();
+    state.recognition = recognition;
     recognition.lang = "ru-RU";
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
+
     recognition.onstart = () => {
       els.voiceTitle.textContent = "Слушаю…";
       els.voiceSub.textContent = "Произнесите короткую команду.";
-      els.voiceState.textContent = "Слушаю ваш голос";
+      els.voiceState.textContent = "Микрофон включён";
       els.voiceSheet.classList.add("is-listening");
+      els.voiceSheet.classList.remove("is-processing");
     };
+
     recognition.onresult = (event) => {
       const phrase = event.results?.[0]?.[0]?.transcript || "";
-      const finishedAt = new Date().toISOString();
       els.voiceSheet.classList.remove("is-listening");
-      startVoice(phrase, finishedAt);
+      if (!phrase.trim()) {
+        els.voiceState.textContent = "Речь не распознана";
+        els.voiceSub.textContent = "Попробуйте ещё раз или выберите готовую команду.";
+        return;
+      }
+      startVoice(phrase, new Date().toISOString());
     };
-    recognition.onerror = () => {
+
+    recognition.onerror = (event) => {
+      const messages = {
+        "not-allowed": "Нет доступа к микрофону. Разрешите его для localhost в настройках браузера.",
+        "service-not-allowed": "Браузер запретил сервис распознавания речи.",
+        "no-speech": "Речь не обнаружена. Попробуйте говорить ближе к микрофону.",
+        "audio-capture": "Микрофон не найден или занят другой программой.",
+        "network": "Сервис распознавания речи недоступен. Проверьте подключение к интернету.",
+        "aborted": "Распознавание остановлено."
+      };
       els.voiceSheet.classList.remove("is-listening");
-      els.voiceState.textContent = "Не удалось распознать речь";
-      els.voiceSub.textContent = "Попробуйте ещё раз или выберите готовую команду.";
+      els.voiceState.textContent = "Распознавание не выполнено";
+      els.voiceSub.textContent = messages[event.error] || "Не удалось распознать речь. Попробуйте ещё раз или выберите готовую команду.";
     };
+
     recognition.onend = () => {
       els.voiceSheet.classList.remove("is-listening");
+      if (state.recognition === recognition) state.recognition = null;
     };
+
     try {
       recognition.start();
     } catch (error) {
-      els.voiceSub.textContent = "Микрофон уже используется. Попробуйте ещё раз.";
+      state.recognition = null;
+      els.voiceState.textContent = "Микрофон не запущен";
+      els.voiceSub.textContent = "Не удалось включить микрофон. Попробуйте ещё раз.";
     }
   }
-
 
   async function loadAvailableShifts() {
     if (!els.shiftSelect) return;
