@@ -448,3 +448,33 @@ def test_voice_command_accepts_natural_language_variants(tmp_path, monkeypatch):
     assert bid["bid"] == 400
     assert "зону" in simulator.command("куда сместиться?")["text"]
     assert "зоне" in simulator.command("в какой зоне я нахожусь?")["text"]
+
+
+def test_price_filter_hides_orders_without_known_price(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.preferences["min_price"] = 300
+
+    assert simulator._filtered({"passengerPrice": None, "pickupM": 500, "toZone": 2})
+    assert not simulator._filtered({"passengerPrice": 350, "pickupM": 500, "toZone": 2})
+    assert simulator._filtered({"passengerPrice": 250, "pickupM": 500, "toZone": 2})
+
+
+def test_pickup_filter_hides_orders_without_known_pickup(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.preferences["max_pickup_km"] = 3
+
+    assert simulator._filtered({"passengerPrice": 350, "pickupM": None, "toZone": 2})
+    assert not simulator._filtered({"passengerPrice": 350, "pickupM": 2500, "toZone": 2})
+    assert simulator._filtered({"passengerPrice": 350, "pickupM": 3500, "toZone": 2})
+
+
+def test_region_filter_hides_unknown_destination(tmp_path, monkeypatch):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.preferences["exclude_to_zone"] = "other"
+    monkeypatch.setattr("app.simulator.engine.stats", pd.DataFrame())
+
+    assert simulator._filtered({"passengerPrice": 350, "pickupM": 500, "toZone": None})
+    assert simulator._filtered({"passengerPrice": 350, "pickupM": 500, "toZone": 2})
