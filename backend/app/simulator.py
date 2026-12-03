@@ -283,8 +283,17 @@ class ShiftSimulator:
             ranked = []
             candidate_orders = list(current["orders"])
             notification = current.get("notification")
-            if notification and not any(str(order["id"]) == str(notification["id"]) for order in candidate_orders):
-                candidate_orders.append({**notification, "filtered": self._filtered(notification)})
+            if notification:
+                existing = next(
+                    (order for order in candidate_orders if str(order["id"]) == str(notification["id"])),
+                    None
+                )
+                if existing:
+                    existing["passengerPrice"] = notification.get("passengerPrice")
+                    existing["pickupM"] = notification.get("pickupM")
+                    existing["filtered"] = self._filtered(existing)
+                else:
+                    candidate_orders.append({**notification, "filtered": self._filtered(notification)})
             for order in candidate_orders:
                 price = order.get("passengerPrice")
                 pickup = order.get("pickupM")
