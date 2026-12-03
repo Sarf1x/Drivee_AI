@@ -31,10 +31,11 @@ def test_ask_ai_uses_model_uri_without_prompt_id(monkeypatch):
     monkeypatch.delenv("YANDEX_MODEL_URI", raising=False)
 
     assert ai_client.ask_ai("Привет") == "Ответ YandexGPT"
-    assert FakeClient.last_instance.responses.kwargs == {
-        "input": "Привет",
-        "model": "gpt://folder-test/yandexgpt-5.1",
-    }
+    kwargs = FakeClient.last_instance.responses.kwargs
+    assert kwargs["input"] == "Привет"
+    assert kwargs["model"] == "gpt://folder-test/yandexgpt-5.1"
+    assert kwargs["temperature"] == 0.3
+    assert kwargs["max_output_tokens"] == 900
     assert FakeClient.last_instance.options["project"] == "folder-test"
 
 
@@ -45,10 +46,11 @@ def test_ask_ai_prefers_configured_prompt(monkeypatch):
     monkeypatch.setenv("YANDEX_PROMPT_ID", "prompt-test")
 
     assert ai_client.ask_ai("Тест") == "Ответ YandexGPT"
-    assert FakeClient.last_instance.responses.kwargs == {
-        "input": "Тест",
-        "prompt": {"id": "prompt-test"},
-    }
+    kwargs = FakeClient.last_instance.responses.kwargs
+    assert kwargs["input"] == "Тест"
+    assert kwargs["prompt"] == {"id": "prompt-test"}
+    assert kwargs["temperature"] == 0.3
+    assert kwargs["max_output_tokens"] == 900
 
 
 def test_ask_ai_requires_api_key_and_folder(monkeypatch):
