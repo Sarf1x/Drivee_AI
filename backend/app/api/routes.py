@@ -1,37 +1,15 @@
-
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.ai_client import ask_ai
 from app.analytics import engine
+
 
 router = APIRouter()
 
 
 class AssistantRequest(BaseModel):
-    message: str
-
-
-class AssistantResponse(BaseModel):
-    answer: str
-    status: str
-
-
-@router.post("/assistant/message", response_model=AssistantResponse)
-def send_message(request: AssistantRequest):
-    try:
-        answer = ask_ai(request.message)
-
-        return AssistantResponse(
-            answer=answer,
-            status="success"
-        )
-
-    except Exception:
-        raise HTTPException(
-            status_code=500,
-            detail="Не удалось получить ответ от ИИ-помощника"
-        )
+    message: str = Field(min_length=1, max_length=4000)
 
 
 class OrderScoreRequest(BaseModel):
@@ -44,8 +22,19 @@ class OrderScoreRequest(BaseModel):
 
 class ZoneRecommendationRequest(BaseModel):
     current_zone: int
-    hour: int
-    top_n: int = 5
+    hour: int = Field(ge=0, le=23)
+    top_n: int = Field(default=5, ge=1, le=20)
+
+
+@router.post("/assistant/message")
+def send_message(request: AssistantRequest):
+    try:
+        answer = ask_ai(request.message.strip())
+        return {"answer": answer, "status": "success"}
+    except RuntimeError as error:
+        raise HTTPException(status_code=503, detail=str(error))
+    except Exception:
+        raise HTTPException(status_code=502, detail="Не удалось получить ответ от ИИ-помощника")
 
 
 @router.post("/assistant/score-order")
@@ -58,10 +47,7 @@ def score_order(request: OrderScoreRequest):
             pickup_m=request.pickup_m,
             pickup_s=request.pickup_s
         )
-        return {
-            "status": "success",
-            "result": result
-        }
+        return {"status": "success", "result": result}
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
@@ -69,21 +55,15 @@ def score_order(request: OrderScoreRequest):
 @router.post("/assistant/zone-recommendations")
 def zone_recommendations(request: ZoneRecommendationRequest):
     try:
-        if not 0 <= request.hour <= 23:
-            raise ValueError("Час должен быть от 0 до 23")
-
-        if not 1 <= request.top_n <= 20:
-            raise ValueError("top_n должен быть от 1 до 20")
-
         result = engine.get_zone_recommendations(
             current_zone=request.current_zone,
             hour=request.hour,
             top_n=request.top_n
         )
-
         return {
             "status": "success",
-            "recommendations": result.to_dict(orient="records")
+            "recommendations": result.to_dict(orient="records"),
+            "data_available": not engine.stats.empty
         }
-    except ValueError as error:
+    except (TypeError, ValueError) as error:
         raise HTTPException(status_code=400, detail=str(error))
