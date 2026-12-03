@@ -1,0 +1,97 @@
+import pandas as pd
+import pytest
+
+from app.simulator import ShiftSimulator
+
+
+def make_data(tmp_path):
+    pd.DataFrame([
+        {
+            "shift_id": 10,
+            "driver_id": 20,
+            "ts": "2026-12-01 10:00:00",
+            "driver_zone": 1,
+            "radius_m": 5000,
+            "order_ids": "100;101",
+            "pickup_m": "500;1500"
+        },
+        {
+            "shift_id": 10,
+            "driver_id": 20,
+            "ts": "2026-12-01 10:00:10",
+            "driver_zone": 1,
+            "radius_m": 5000,
+            "order_ids": "101",
+            "pickup_m": "1400"
+        }
+    ]).to_csv(tmp_path / "feed_snapshots.csv", index=False)
+    pd.DataFrame([
+        {
+            "shift_id": 10,
+            "driver_id": 20,
+            "order_id": 100,
+            "sent_ts": "2026-12-01 10:00:02",
+            "driver_zone": 1,
+            "price": 300,
+            "pickup_m": 500,
+            "wave": 1
+        }
+    ]).to_csv(tmp_path / "smart_notifications.csv", index=False)
+    pd.DataFrame([
+        {
+            "order_id": 100,
+            "created_ts": "2026-12-01 10:00:00",
+            "from_zone": 1,
+            "to_zone": 2,
+            "trip_distance_m": 3000,
+            "trip_duration_s": 600,
+            "passenger_price": 300,
+            "recommended_price": 320
+        },
+        {
+            "order_id": 101,
+            "created_ts": "2026-12-01 10:00:01",
+            "from_zone": 1,
+            "to_zone": 3,
+            "trip_distance_m": 5000,
+            "trip_duration_s": 900,
+            "passenger_price": 450,
+            "recommended_price": 450
+        }
+    ]).to_csv(tmp_path / "orders.csv", index=False)
+
+
+def test_load_shift_from_reduced_csv_without_outcome_columns(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    state = simulator.load_shift("10")
+    assert state["shiftId"] == "10"
+    assert [order["id"] for order in state["orders"]] == ["100", "101"]
+    assert state["notification"]["id"] == "100"
+
+
+def test_simulator_uses_latest_snapshot_only_after_clock_advances(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+    state = simulator.advance(10)
+    assert [order["id"] for order in state["orders"]] == ["101"]
+
+
+def test_voice_command_sets_filter_and_creates_log_rows(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+    result = simulator.command("Только от 300 рублей")
+    assert result["preferences"]["min_price"] == 300
+    assert len(simulator.logs) == 2
+    assert simulator.logs[0]["speaker"] == "driver"
+    assert simulator.logs[1]["speaker"] == "assistant"
+
+
+def test_missing_required_column_returns_clear_error(tmp_path):
+    make_data(tmp_path)
+    pd.DataFrame([{"shift_id": 10}]).to_csv(tmp_path / "feed_snapshots.csv", index=False)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    with pytest.raises(ValueError, match="отсутствуют столбцы"):
+        simulator.load_shift("10")
