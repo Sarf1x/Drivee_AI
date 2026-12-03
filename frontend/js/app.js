@@ -44,6 +44,8 @@
       expired: false,
       timeLeft: 6,
       timer: null,
+      currentId: null,
+      displayedIds: new Set(),
     },
   };
 
@@ -327,9 +329,20 @@
         await window.DriveeAPI.advance(1);
         await loadFeed();
         const smart = await window.DriveeAPI.getSmartNotification();
-        if (smart?.notification && !state.smart.expired) {
+        if (smart?.notification) {
+          const smartId = String(smart.notification.id || smart.notification.orderId);
+          if (smartId !== state.smart.currentId) {
+            state.smart.currentId = smartId;
+            state.smart.expired = false;
+          }
           state.smart.data = smart;
-          announceRecommendation(smart.notification);
+          if (state.currentRoute !== "trip") {
+            announceRecommendation(smart.notification);
+            if (state.currentRoute === "orders" && !state.smart.displayedIds.has(smartId)) {
+              state.smart.displayedIds.add(smartId);
+              await openSmart();
+            }
+          }
         }
       } catch (error) {
         window.clearInterval(state.simulationTimer);
@@ -722,12 +735,21 @@
     }
   }
 
-  function skipSmartOffer() {
+  async function skipSmartOffer() {
+    const notification = state.smart.data?.notification;
+    if (notification) {
+      try {
+        await window.DriveeAPI.skipOrder(notification.orderId || notification.id);
+      } catch (error) {
+        showToast("Не удалось записать пропуск заказа");
+        return;
+      }
+    }
     state.smart.empty = true;
     state.smart.expanded = false;
     stopSmartTimer();
     renderSmart();
-    showToast("Подходящих заказов больше нет");
+    showToast("Заказ пропущен");
     els.smartScroll.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -1203,8 +1225,27 @@
     }
 
     if (els.smartBid) {
-      els.smartBid.addEventListener("click", () => {
-        showToast("Своя цена появится на следующем этапе");
+      els.smartBid.addEventListener("click", async () => {
+        const notification = state.smart.data?.notification;
+        const amount = window.prompt("Сумма ставки, ₽", notification?.price ? String(Math.round(notification.price)) : "");
+        if (amount === null) return;
+        const bid = Number(String(amount).replace(",", "."));
+        if (!Number.isFinite(bid) || bid <= 0) {
+          showToast("Введите корректную сумму");
+          return;
+        }
+        const spokenAt = new Date().toISOString();
+        const result = await window.DriveeAPI.askAssistant(`ставь ${bid}`, spokenAt);
+        showToast(result.text || "Ставка обработана");
+        if (result.text && "speechSynthesis" in window) {
+          window.speechSynthesis.cancel();
+          const utterance = new SpeechSynthesisUtterance(result.text);
+          utterance.lang = "ru-RU";
+          utterance.onstart = () => window.DriveeAPI.logAssistantEvent(
+            "info", result.text, result.orderId || notification?.orderId, new Date().toISOString(), bid
+          ).catch(() => {});
+          window.speechSynthesis.speak(utterance);
+        }
       });
     }
 
