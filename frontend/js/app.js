@@ -150,9 +150,8 @@
   }
 
   function zoneLabel(zone) {
-    if (zone === "other" || zone === undefined || zone === null || zone === "") {
-      return "Другая зона";
-    }
+    if (zone === "other") return "Другие зоны";
+    if (zone === undefined || zone === null || zone === "") return "Зона неизвестна";
     return `Зона ${zone}`;
   }
 
@@ -161,7 +160,9 @@
   }
 
   function formatMinutes(seconds) {
-    const minutes = Math.max(1, Math.round(Number(seconds) / 60));
+    const value = Number(seconds);
+    if (seconds === null || seconds === undefined || seconds === "" || !Number.isFinite(value) || value <= 0) return "—";
+    const minutes = Math.max(1, Math.round(value / 60));
     return `${minutes} мин в пути`;
   }
 
@@ -485,11 +486,11 @@
   function normalizeTrip(source) {
     return {
       id: String(source.id ?? source.orderId ?? ""),
-      price: Number(source.passengerPrice ?? source.price ?? 0),
+      price: source.passengerPrice ?? source.price ?? null,
       fromZone: source.fromZone,
       toZone: source.toZone,
-      pickupM: Number(source.pickupM ?? 0),
-      tripDurationS: Number(source.tripDurationS ?? 0),
+      pickupM: source.pickupM ?? null,
+      tripDurationS: source.tripDurationS ?? null,
     };
   }
 
@@ -658,9 +659,10 @@
       ? "Заказы рядом не найдены"
       : "Заказы рядом";
     els.smartSubtitle.hidden = empty;
-    els.smartSubtitle.textContent = `В радиусе ${Math.round(
-      data.radiusM / 1000
-    )} км`;
+    const radiusKm = Number(data.radiusM) / 1000;
+    els.smartSubtitle.textContent = Number.isFinite(radiusKm) && radiusKm > 0
+      ? `В радиусе ${Math.round(radiusKm)} км`
+      : "Радиус неизвестен";
 
     els.smartMascot.className = `mascot smart-intro__mascot ${
       empty ? "mascot--sad" : "mascot--listening"
