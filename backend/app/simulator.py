@@ -296,6 +296,7 @@ class ShiftSimulator:
                         if notification_price is not None:
                             notification["passengerPrice"] = notification_price
                         notification["driverZone"] = self._number(row.get("driver_zone"))
+                        notification["filtered"] = self._filtered(notification)
                         sent = row["sent_ts"].to_pydatetime()
                         notification["sentAt"] = sent.strftime("%Y-%m-%d %H:%M:%S")
                         notification["ttlSeconds"] = max(0, 6 - int((self.clock - sent).total_seconds()))
