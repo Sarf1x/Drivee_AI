@@ -3,6 +3,7 @@
 
   const API_BASE = String(window.DRIVEE_API_BASE || "").replace(/\/$/, "");
   let currentState = null;
+  let currentRecommendations = null;
   let loadedShift = null;
   let acceptedOrders = new Set();
   let revealedOrders = new Set();
@@ -49,13 +50,22 @@
       body: JSON.stringify({shift_id: loadedShift})
     });
     currentState = loaded.state;
+    currentRecommendations = null;
     return currentState;
   }
 
   async function refreshState() {
     const result = await request("/api/simulator/state");
     currentState = result.state;
+    currentRecommendations = null;
     return currentState;
+  }
+
+  async function loadRecommendations() {
+    if (!currentRecommendations) {
+      currentRecommendations = await request("/api/simulator/recommendations");
+    }
+    return currentRecommendations;
   }
 
   window.DriveeAPI = {
@@ -77,6 +87,7 @@
       });
       loadedShift = String(shiftId);
       currentState = result.state;
+      currentRecommendations = null;
       return currentState;
     },
 
@@ -95,7 +106,7 @@
     },
 
     async getRecommendations() {
-      return request("/api/simulator/recommendations");
+      return loadRecommendations();
     },
 
     async logAssistantEvent(action, text, orderId, realTs, bid) {
@@ -113,9 +124,8 @@
 
     async getFeed() {
       await ensureShift();
-      const state = await request("/api/simulator/state").then(result => result.state);
-      currentState = state;
-      const recommendations = await request("/api/simulator/recommendations");
+      const state = currentState || await refreshState();
+      const recommendations = await loadRecommendations();
       const recommendedIds = new Set(
         (recommendations.orders || [])
           .filter(order => order.recommend)
@@ -172,10 +182,9 @@
 
     async getSmartNotification() {
       await ensureShift();
-      const state = await request("/api/simulator/state").then(result => result.state);
-      currentState = state;
+      const state = currentState || await refreshState();
       const notification = state.notification;
-      const recommendations = await request("/api/simulator/recommendations");
+      const recommendations = await loadRecommendations();
       const scored = notification
         ? (recommendations.orders || []).find(item => String(item.id) === String(notification.id))
         : null;
@@ -242,7 +251,12 @@
           method: "POST",
           body: JSON.stringify({text: String(command || ""), real_ts: realTs || null})
         });
-        currentState = await refreshState();
+        if (loadedShift) {
+          await refreshState();
+        } else {
+          currentState = null;
+          currentRecommendations = null;
+        }
         if (data.intent === "filter") revealedOrders.clear();
         if (["accept", "skip"].includes(data.intent) && data.orderId) {
           acceptedOrders.add(String(data.orderId));
@@ -276,6 +290,7 @@
       acceptedOrders.clear();
       revealedOrders.clear();
       currentState = null;
+      currentRecommendations = null;
       loadedShift = null;
       return {ok: true};
     },
@@ -286,6 +301,7 @@
         body: JSON.stringify({seconds})
       });
       currentState = data.state;
+      currentRecommendations = null;
       return data.state;
     },
 

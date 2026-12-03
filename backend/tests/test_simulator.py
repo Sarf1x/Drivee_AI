@@ -254,8 +254,8 @@ def test_available_shifts_aggregates_csv_in_chunks(tmp_path, monkeypatch):
 
     original_chunks = ShiftSimulator._chunks
 
-    def one_row_chunks(path, chunksize=100_000):
-        yield from pd.read_csv(path, chunksize=1)
+    def one_row_chunks(path, chunksize=100_000, usecols=None):
+        yield from pd.read_csv(path, chunksize=1, usecols=usecols)
 
     monkeypatch.setattr(ShiftSimulator, "_chunks", staticmethod(one_row_chunks))
     simulator = ShiftSimulator(data_dir=tmp_path)
@@ -563,3 +563,32 @@ def test_zone_question_reports_unknown_zone_without_printing_none(tmp_path):
 
     assert result["intent"] == "info"
     assert result["text"] == "Не удалось определить вашу текущую зону."
+
+
+def test_unknown_voice_question_is_marked_for_ai_fallback(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+    result = simulator.command("Объясни, почему лучше выбрать этот заказ")
+    assert result["needs_ai"] is True
+
+
+def test_known_voice_command_does_not_call_ai_fallback(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+    result = simulator.command("Только от 300 рублей")
+    assert result["intent"] == "filter"
+    assert result["needs_ai"] is False
+
+
+def test_unknown_question_without_shift_is_marked_for_ai_fallback(tmp_path):
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    result = simulator.command("Привет, чем ты можешь помочь?")
+    assert result["needs_ai"] is True
+
+
+def test_exported_log_protects_spreadsheet_formula_cells(tmp_path):
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.record_event("info", "=HYPERLINK(\"https://example.com\",\"click\")")
+    assert "'=HYPERLINK" in simulator.export_logs()

@@ -25,6 +25,7 @@
   const state = {
     feedLoaded: false,
     loadingFeed: false,
+    lastFeedRenderKey: null,
     feed: null,
     orders: [],
     fatigueSnoozedUntil: 0,
@@ -238,9 +239,9 @@
             <span class="order-actual">актуален</span>
           </div>
           <div class="order-route">
-            <span>${zoneLabel(order.fromZone)}</span>
+            <span>${escapeHtml(zoneLabel(order.fromZone))}</span>
             <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>
-            <span>${zoneLabel(order.toZone)}</span>
+            <span>${escapeHtml(zoneLabel(order.toZone))}</span>
           </div>
           <div class="order-bottom">
             <span class="price">${formatInteger(order.passengerPrice)}</span><span class="price__currency">₽</span>
@@ -417,13 +418,16 @@
 
     if (options.reset) {
       await window.DriveeAPI.resetFeed();
+      state.lastFeedRenderKey = null;
       state.announcedOrderIds.clear();
     }
 
     try {
       const feed = await window.DriveeAPI.getFeed();
+      const nextOrders = feed.orders.slice();
+      const renderKey = JSON.stringify({orders: nextOrders, fatigue: feed.fatigue});
       state.feed = feed;
-      state.orders = feed.orders.slice();
+      state.orders = nextOrders;
       const otherCount = (feed.otherOrders || []).length;
       els.openOtherOrders.hidden = otherCount === 0;
       els.openOtherOrdersLabel.textContent = `Показать другие предложения · ${otherCount}`;
@@ -433,7 +437,10 @@
         state.today.workMinutes = Math.max(0, Math.round((currentTime - state.today.startedAt) / 60000));
         renderShiftNumbers();
       }
-      renderFeed();
+      if (renderKey !== state.lastFeedRenderKey) {
+        renderFeed();
+        state.lastFeedRenderKey = renderKey;
+      }
       if (feed.recommendation) announceRecommendation(feed.recommendation);
     } catch (error) {
       console.error("Feed loading failed:", error);
@@ -1248,6 +1255,7 @@
             state.smart.expired = false;
             state.feed = {snapshotTs: new Date().toISOString(), orders: [], otherOrders: [], fatigue: {active: false}};
             state.orders = [];
+            state.lastFeedRenderKey = null;
             state.feedLoaded = true;
             state.today = {
               earnings: null,
@@ -1275,6 +1283,7 @@
           }
           if (!shiftId) throw new Error("Выберите смену из CSV");
           await window.DriveeAPI.loadShift(shiftId);
+          state.lastFeedRenderKey = null;
           state.activeTrip = null;
           state.smart.expired = false;
           state.smart.currentId = null;

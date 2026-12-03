@@ -504,6 +504,7 @@ class ShiftSimulator:
         intent = "info"
         bid = None
         order_id = None
+        needs_ai = False
 
         with self.lock:
             if self.clock is None or self.shift_id is None:
@@ -540,15 +541,18 @@ class ShiftSimulator:
                 elif any(term in normalized for term in ("сколько заказов рядом", "что в ленте", "есть заказы", "принять", "возьми", "пропусти", "ставка")):
                     answer = "Для работы с текущими заказами нужен feed_snapshots.csv и orders.csv. Сейчас доступны только историческая статистика зон и расстояния."
                 else:
-                    answer = "Я могу использовать справочные CSV для оценки исторического спроса по зонам. Данные о текущих заказах и вашей смене пока не загружены."
+                    answer = "Не распознал команду."
+                    needs_ai = True
                 now = datetime.now().isoformat(timespec="milliseconds")
                 self._append("", "driver", None, "command", None, text, real_ts or now)
-                self._append("", "assistant", None, "info", None, answer, now)
+                if not needs_ai:
+                    self._append("", "assistant", None, "info", None, answer, now)
                 return {
                     "intent": "info",
                     "text": answer,
                     "orderId": None,
                     "bid": None,
+                    "needs_ai": needs_ai,
                     "preferences": self.preferences.copy(),
                     "latencyMs": round((time.perf_counter() - started) * 1000, 2)
                 }
@@ -676,6 +680,7 @@ class ShiftSimulator:
             "orderId": order_id,
             "bid": bid,
             "preferences": self.preferences.copy(),
+            "needs_ai": answer == "Не распознал команду.",
             "latencyMs": round((time.perf_counter() - started) * 1000, 2)
         }
 
@@ -688,17 +693,28 @@ class ShiftSimulator:
             self._append(shift_time, "driver", order_id, "command", bid, text, real_ts or datetime.now().isoformat(timespec="milliseconds"))
 
     def log_assistant(self, action: str, text: str, order_id: str | None = None, bid: float | None = None):
-        shift_time = self.clock.strftime("%Y-%m-%d %H:%M:%S") if self.clock else ""
-        self._append(shift_time, "assistant", order_id, action, bid, text, datetime.now().isoformat(timespec="milliseconds"))
+        with self.lock:
+            shift_time = self.clock.strftime("%Y-%m-%d %H:%M:%S") if self.clock else ""
+            self._append(shift_time, "assistant", order_id, action, bid, text, datetime.now().isoformat(timespec="milliseconds"))
 
     def _append(self, ts: str, speaker: str, order_id: str | None, action: str, bid: float | None, text: str, real_ts: str):
-        self.logs.append({"ts": ts, "speaker": speaker, "order_id": order_id or "", "action": action, "bid": bid if bid is not None else "", "text": str(text), "real_ts": real_ts})
+        if len(self.logs) >= 50_000:
+            del self.logs[:10_000]
+        self.logs.append({"ts": ts, "speaker": speaker, "order_id": order_id or "", "action": action, "bid": bid if bid is not None else "", "text": str(text)[:4000], "real_ts": str(real_ts)[:64]})
 
     def export_logs(self) -> str:
         output = StringIO()
         writer = csv.DictWriter(output, fieldnames=["ts", "speaker", "order_id", "action", "bid", "text", "real_ts"])
         writer.writeheader()
-        writer.writerows(self.logs)
+        with self.lock:
+            for row in self.logs:
+                safe_row = {}
+                for key, value in row.items():
+                    if isinstance(value, str) and value.lstrip(" \\t\\r\\n")[:1] in {"=", "+", "-", "@"}:
+                        safe_row[key] = "'" + value
+                    else:
+                        safe_row[key] = value
+                writer.writerow(safe_row)
         return output.getvalue()
 
     def save_logs(self) -> str:

@@ -9,23 +9,37 @@ BASE_DIR = Path(__file__).resolve().parent
 
 
 def detect_csv_encoding(path, encodings=("utf-8", "cp1251"), chunk_size=1024 * 1024):
-    with Path(path).open("rb") as source:
+    path = Path(path)
+    with path.open("rb") as source:
         prefix = source.read(4)
         if prefix.startswith(codecs.BOM_UTF8):
             return "utf-8-sig"
-        if prefix.startswith(codecs.BOM_UTF16_LE) or prefix.startswith(codecs.BOM_UTF16_BE) or prefix.startswith(codecs.BOM_UTF32_LE) or prefix.startswith(codecs.BOM_UTF32_BE):
-            raise ValueError(f"Не удалось определить кодировку файла {Path(path).name}")
+        if prefix.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE, codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+            raise ValueError(f"Не удалось определить кодировку файла {path.name}")
+        size = path.stat().st_size
+        offsets = sorted({
+            0,
+            max(0, size // 2 - chunk_size // 2),
+            max(0, size - chunk_size)
+        })
+        samples = []
+        for offset in offsets:
+            source.seek(offset)
+            sample = source.read(chunk_size)
+            if offset:
+                sample = sample[4:]
+            if offset + len(sample) < size and len(sample) > 4:
+                sample = sample[:-4]
+            samples.append(sample)
+
     for encoding in encodings:
-        decoder = codecs.getincrementaldecoder(encoding)()
         try:
-            with Path(path).open("rb") as source:
-                while chunk := source.read(chunk_size):
-                    decoder.decode(chunk, final=False)
-                decoder.decode(b"", final=True)
+            for sample in samples:
+                sample.decode(encoding)
             return encoding
         except UnicodeDecodeError:
             continue
-    raise ValueError(f"Не удалось определить кодировку файла {Path(path).name}")
+    raise ValueError(f"Не удалось определить кодировку файла {path.name}")
 
 
 def get_data_dir():
