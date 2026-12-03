@@ -53,6 +53,7 @@
 
   const els = {
     startShift: $("#start-shift"),
+    shiftSelect: $("#shift-select"),
     openDetails: $("#open-details"),
     orderList: $("#order-list"),
     feedScroll: $("#feed-scroll"),
@@ -1108,21 +1109,56 @@
   }
 
 
+  async function loadAvailableShifts() {
+    if (!els.shiftSelect) return;
+    try {
+      const shifts = await window.DriveeAPI.listShifts();
+      els.shiftSelect.replaceChildren();
+      if (!shifts.length) {
+        els.shiftSelect.add(new Option("Смены не найдены", ""));
+        els.shiftSelect.disabled = true;
+        return;
+      }
+      shifts.forEach((shift) => {
+        const label = `Смена ${shift.shift_id} · ${shift.start || "начало неизвестно"}`;
+        els.shiftSelect.add(new Option(label, String(shift.shift_id)));
+      });
+      const requested = new URLSearchParams(window.location.search).get("shift_id");
+      if (requested && shifts.some((shift) => String(shift.shift_id) === requested)) {
+        els.shiftSelect.value = requested;
+      }
+    } catch (error) {
+      els.shiftSelect.replaceChildren(new Option("Не удалось загрузить список смен", ""));
+      els.shiftSelect.disabled = true;
+      showToast(error.message || "Не удалось загрузить смены");
+    }
+  }
+
   function bindEvents() {
     if (els.startShift) {
       els.startShift.addEventListener("click", async () => {
         els.startShift.disabled = true;
-        state.activeTrip = null;
-        state.smart.expired = false;
-        state.fatigueSnoozedUntil = 0;
-        window.clearTimeout(state.fatigueTimer);
-        navigate("orders");
-        showToast("Смена начата · лента заказов");
-        await Promise.all([loadFeed({ reset: true }), loadShiftSummary()]);
-        startSimulationClock();
-        window.setTimeout(() => {
+        try {
+          const shiftId = els.shiftSelect?.value;
+          if (!shiftId) throw new Error("Выберите смену из CSV");
+          await window.DriveeAPI.loadShift(shiftId);
+          state.activeTrip = null;
+          state.smart.expired = false;
+          state.smart.currentId = null;
+          state.smart.data = null;
+          state.smart.displayedIds.clear();
+          state.announcedOrderIds.clear();
+          state.fatigueSnoozedUntil = 0;
+          window.clearTimeout(state.fatigueTimer);
+          navigate("orders");
+          showToast("Смена начата · лента заказов");
+          await Promise.all([loadFeed(), loadShiftSummary()]);
+          startSimulationClock();
+        } catch (error) {
+          showToast(error.message || "Не удалось открыть выбранную смену");
+        } finally {
           els.startShift.disabled = false;
-        }, 400);
+        }
       });
     }
 
@@ -1355,8 +1391,7 @@
     bindEvents();
     applyRoute();
     readPreviewParams();
-    loadShiftSummary();
-    loadFeed();
+    loadAvailableShifts();
   }
 
   init();
