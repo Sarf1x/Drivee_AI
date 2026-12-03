@@ -33,7 +33,7 @@ def test_ask_ai_uses_model_uri_without_prompt_id(monkeypatch):
     assert ai_client.ask_ai("Привет") == "Ответ YandexGPT"
     assert FakeClient.last_instance.responses.kwargs == {
         "input": "Привет",
-        "model": "gpt://folder-test/yandexgpt/latest",
+        "model": "gpt://folder-test/yandexgpt-5.1",
     }
     assert FakeClient.last_instance.options["project"] == "folder-test"
 
