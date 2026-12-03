@@ -377,3 +377,43 @@ def test_zone_question_returns_historical_zone_recommendation(tmp_path, monkeypa
     assert result["intent"] == "info"
     assert "зону 3" in result["text"]
     assert "2.4 километра" in result["text"]
+
+
+def test_latest_notification_is_selected_for_current_driver(tmp_path):
+    make_data(tmp_path)
+    smart_path = tmp_path / "smart_notifications.csv"
+    smart = pd.read_csv(smart_path)
+    smart = pd.concat([
+        smart,
+        pd.DataFrame([
+            {
+                "shift_id": 10,
+                "driver_id": 21,
+                "order_id": 101,
+                "sent_ts": "2026-12-01 10:00:05",
+                "driver_zone": 1,
+                "price": 999,
+                "pickup_m": 100,
+                "wave": 2
+            },
+            {
+                "shift_id": 10,
+                "driver_id": 20,
+                "order_id": 101,
+                "sent_ts": "2026-12-01 10:00:04",
+                "driver_zone": 1,
+                "price": 330,
+                "pickup_m": 200,
+                "wave": 2
+            }
+        ])
+    ], ignore_index=True)
+    smart.to_csv(smart_path, index=False)
+
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+    state = simulator.advance(5)
+
+    assert state["notification"]["id"] == "101"
+    assert state["notification"]["passengerPrice"] == 330
+    assert state["notification"]["driverZone"] == 1
