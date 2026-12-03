@@ -91,7 +91,7 @@ def test_interpret_driver_command_returns_validated_filter(monkeypatch):
     parsed = ai_client.interpret_driver_command("Не предлагай заказы дешевле 350 рублей")
 
     assert parsed == {"intent": "min_price", "value": 350.0, "unit": None}
-    assert FakeCommandClient.last_instance.responses.kwargs["model"] == "gpt://folder-test/yandexgpt/latest"
+    assert FakeCommandClient.last_instance.responses.kwargs["model"] == "gpt://folder-test/yandexgpt-5.1"
 
 
 def test_interpret_driver_command_rejects_invalid_json(monkeypatch):
