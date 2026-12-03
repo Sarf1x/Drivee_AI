@@ -782,8 +782,10 @@ class ShiftSimulator:
                 price_match = re.search(r"\bза\s+(\d+(?:[.,]\d+)?)", normalized)
                 requested_price = float(price_match.group(1).replace(",", ".")) if price_match else None
                 candidates = [item for item in ranked if not item.get("filtered")]
-                target = next((item for item in candidates if self._number(item.get("passengerPrice")) == requested_price), None) if requested_price is not None else None
-                target = target or best or next((item for item in candidates if item.get("recommend")), None)
+                if requested_price is not None:
+                    target = next((item for item in candidates if self._number(item.get("passengerPrice")) == requested_price), None)
+                else:
+                    target = best or next((item for item in candidates if item.get("recommend")), None)
                 if target:
                     order_id = str(target["id"])
                     answer = f"Понял. Заказ {order_id} за {int(target['passengerPrice'])} рублей принят в симуляции."
