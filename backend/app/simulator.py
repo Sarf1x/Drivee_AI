@@ -96,6 +96,86 @@ class ShiftSimulator:
         if missing:
             raise ValueError(f"{name}: отсутствуют столбцы {', '.join(sorted(missing))}")
 
+    def diagnostics(self) -> dict[str, Any]:
+        specifications = {
+            "feed_snapshots.csv": {
+                "required": {"shift_id", "driver_id", "ts"},
+                "useful": {"driver_zone", "radius_m", "order_ids", "pickup_m"},
+                "optional_file": False
+            },
+            "orders.csv": {
+                "required": {"order_id"},
+                "useful": {"created_ts", "from_zone", "to_zone", "passenger_price", "trip_distance_m", "trip_duration_s", "recommended_price"},
+                "optional_file": False
+            },
+            "smart_notifications.csv": {
+                "required": {"shift_id", "order_id", "sent_ts"},
+                "useful": {"driver_id", "driver_zone", "price", "pickup_m", "wave"},
+                "optional_file": True
+            }
+        }
+        checks = []
+        errors = []
+        warnings = []
+        columns_by_file: dict[str, set[str]] = {}
+
+        for filename, specification in specifications.items():
+            path = self.data_dir / filename
+            optional_file = specification["optional_file"]
+            if not path.is_file():
+                status = "warning" if optional_file else "error"
+                message = "Файл необязателен и не найден" if optional_file else "Обязательный файл не найден"
+                entry = {"file": filename, "status": status, "message": message, "missing": []}
+                checks.append(entry)
+                (warnings if optional_file else errors).append(f"{filename}: {message}")
+                continue
+
+            try:
+                encoding = detect_csv_encoding(path)
+                columns = set(pd.read_csv(path, encoding=encoding, nrows=0).columns)
+            except Exception as error:
+                message = f"Не удалось прочитать заголовок: {error}"
+                checks.append({"file": filename, "status": "error", "message": message, "missing": []})
+                errors.append(f"{filename}: {message}")
+                continue
+
+            columns_by_file[filename] = columns
+            missing_required = sorted(specification["required"] - columns)
+            missing_useful = sorted(specification["useful"] - columns)
+            if missing_required:
+                status = "warning" if optional_file else "error"
+                message = "Отсутствуют обязательные для файла поля: " + ", ".join(missing_required)
+                (warnings if optional_file else errors).append(f"{filename}: {message}")
+            elif missing_useful:
+                status = "warning"
+                message = "Не хватает необязательных полей: " + ", ".join(missing_useful)
+                warnings.append(f"{filename}: {message}")
+            else:
+                status = "success"
+                message = "Структура распознана"
+            checks.append({
+                "file": filename,
+                "status": status,
+                "message": message,
+                "missing": missing_required + missing_useful
+            })
+
+        feed_columns = columns_by_file.get("feed_snapshots.csv", set())
+        order_columns = columns_by_file.get("orders.csv", set())
+        recommendation_fields = {"order_ids", "pickup_m"}.issubset(feed_columns) and {
+            "passenger_price", "trip_distance_m", "trip_duration_s"
+        }.issubset(order_columns)
+        if not recommendation_fields:
+            warnings.append("Для оценки заказов не хватает полей ленты или параметров поездки в orders.csv")
+
+        return {
+            "ready": not errors,
+            "recommendations_ready": recommendation_fields,
+            "checks": checks,
+            "errors": errors,
+            "warnings": warnings
+        }
+
     def available_shifts(self) -> list[dict[str, Any]]:
         path = self._path("feed_snapshots.csv")
         required = {"shift_id", "driver_id", "ts"}
@@ -146,14 +226,16 @@ class ShiftSimulator:
                 if not part.empty:
                     feed_parts.append(part)
             if smart_path.is_file():
-                for chunk in self._chunks(smart_path):
-                    self._validate_columns(chunk, smart_path.name, smart_required)
-                    for column in smart_optional:
-                        if column not in chunk.columns:
-                            chunk[column] = pd.NA
-                    part = chunk[chunk["shift_id"].map(self._normalize_id) == self._normalize_id(shift_id)]
-                    if not part.empty:
-                        smart_parts.append(part)
+                smart_encoding = detect_csv_encoding(smart_path)
+                smart_columns = set(pd.read_csv(smart_path, encoding=smart_encoding, nrows=0).columns)
+                if smart_required.issubset(smart_columns):
+                    for chunk in self._chunks(smart_path):
+                        for column in smart_optional:
+                            if column not in chunk.columns:
+                                chunk[column] = pd.NA
+                        part = chunk[chunk["shift_id"].map(self._normalize_id) == self._normalize_id(shift_id)]
+                        if not part.empty:
+                            smart_parts.append(part)
             if not feed_parts:
                 raise ValueError(f"Смена {shift_id} не найдена в снимках ленты")
             feed = pd.concat(feed_parts, ignore_index=True)
