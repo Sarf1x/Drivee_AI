@@ -277,3 +277,84 @@ def test_available_shifts_aggregates_csv_in_chunks(tmp_path, monkeypatch):
             "snapshots": 1
         }
     ]
+
+
+def test_final_case_csv_schema_without_future_result_columns(tmp_path):
+    pd.DataFrame([
+        {
+            "shift_id": 7001,
+            "driver_id": 9001,
+            "ts": "2026-12-03 14:00:00",
+            "driver_zone": 12,
+            "radius_m": 5000,
+            "order_ids": "501;502",
+            "pickup_m": "700;1200"
+        },
+        {
+            "shift_id": 7001,
+            "driver_id": 9001,
+            "ts": "2026-12-03 14:00:10",
+            "driver_zone": 12,
+            "radius_m": 5000,
+            "order_ids": "502",
+            "pickup_m": "1100"
+        }
+    ]).to_csv(tmp_path / "feed_snapshots.csv", index=False)
+
+    pd.DataFrame([
+        {
+            "shift_id": 7001,
+            "driver_id": 9001,
+            "order_id": 501,
+            "sent_ts": "2026-12-03 14:00:02",
+            "driver_zone": 12,
+            "price": 520,
+            "pickup_m": 700,
+            "wave": 1
+        }
+    ]).to_csv(tmp_path / "smart_notifications.csv", index=False)
+
+    pd.DataFrame([
+        {
+            "order_id": 501,
+            "created_ts": "2026-12-03 13:59:58",
+            "from_zone": 12,
+            "to_zone": 15,
+            "trip_distance_m": 6400,
+            "trip_duration_s": 960,
+            "passenger_price": 520,
+            "recommended_price": 500
+        },
+        {
+            "order_id": 502,
+            "created_ts": "2026-12-03 13:59:59",
+            "from_zone": 12,
+            "to_zone": 18,
+            "trip_distance_m": 3800,
+            "trip_duration_s": 720,
+            "passenger_price": 390,
+            "recommended_price": 400
+        }
+    ]).to_csv(tmp_path / "orders.csv", index=False)
+
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    state = simulator.load_shift("7001")
+    assert state["orders"][0]["id"] == "501"
+    assert state["notification"] is None
+
+    state = simulator.advance(2)
+    assert state["notification"]["id"] == "501"
+    assert state["notification"]["passengerPrice"] == 520
+    assert simulator.recommendations(record_events=False)["orders"]
+
+
+def test_smart_notification_expires_after_six_simulated_seconds(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+    simulator.advance(2)
+    assert simulator.state()["notification"]["id"] == "100"
+    simulator.advance(6)
+    assert simulator.state()["notification"]["ttlSeconds"] == 0
+    simulator.advance(1)
+    assert simulator.state()["notification"] is None
