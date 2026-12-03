@@ -345,7 +345,6 @@ def _canonical_driver_command(parsed: dict | None) -> str | None:
 def simulator_command(payload: CommandRequest, http_request: Request):
     try:
         result = simulator.command(payload.text, payload.real_ts)
-        fallback_text = result.get("text", "")
         if result.pop("needs_ai", False):
             _check_ai_rate_limit(http_request)
             try:
@@ -363,13 +362,15 @@ def simulator_command(payload: CommandRequest, http_request: Request):
                 else:
                     result["text"] = ask_ai(_build_driver_ai_input(payload.text))
                     result["aiPowered"] = True
-            except RuntimeError:
-                result["text"] = (
-                    fallback_text
-                    if fallback_text and fallback_text != "Не распознал команду."
-                    else "Yandex AI не настроен. Создайте backend/.env и укажите YANDEX_API_KEY и YANDEX_FOLDER_ID."
-                )
-                result["aiPowered"] = False
+            except RuntimeError as error:
+                logger.exception("Yandex AI is not configured or rejected the request")
+                raise HTTPException(
+                    status_code=503,
+                    detail={
+                        "message": "Yandex AI обязателен, но сейчас не настроен или недоступен.",
+                        "error_type": type(error).__name__,
+                    },
+                ) from error
             except Exception as error:
                 logger.exception("Yandex AI request failed while processing simulator command")
                 provider_status = getattr(error, "status_code", None)
