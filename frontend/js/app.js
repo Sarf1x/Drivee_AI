@@ -329,8 +329,14 @@
       if (!state.feedLoaded || state.currentRoute === "start" || state.simulationBusy) return;
       state.simulationBusy = true;
       try {
-        await window.DriveeAPI.advance(1);
+        const tick = await window.DriveeAPI.advance(1);
         await loadFeed();
+        if (tick.finished) {
+          window.clearInterval(state.simulationTimer);
+          state.simulationTimer = null;
+          showToast("Фрагмент смены завершён");
+          return;
+        }
         const smart = await window.DriveeAPI.getSmartNotification();
         if (smart?.notification) {
           const smartId = String(smart.notification.id || smart.notification.orderId);
@@ -400,6 +406,11 @@
       state.feed = feed;
       state.orders = feed.orders.slice();
       state.feedLoaded = true;
+      if (state.today?.startedAt) {
+        const currentTime = parseDate(feed.snapshotTs).getTime();
+        state.today.workMinutes = Math.max(0, Math.round((currentTime - state.today.startedAt) / 60000));
+        renderShiftNumbers();
+      }
       renderFeed();
       if (feed.recommendation) announceRecommendation(feed.recommendation);
     } catch (error) {
@@ -810,6 +821,7 @@
         earnings: shift.earnings == null ? null : Number(shift.earnings),
         rides: shift.rides == null ? null : Number(shift.rides),
         workMinutes: Number.isFinite(minutes) ? minutes : null,
+        startedAt: start.getTime(),
         idleMinutes: shift.idleMinutes == null ? null : Number(shift.idleMinutes),
         advice:
           shift.aiAdvice ||
