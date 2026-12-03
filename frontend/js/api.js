@@ -16,17 +16,23 @@
     return data;
   }
 
+  function nullableNumber(value) {
+    if (value === null || value === undefined || value === "") return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  }
+
   function mapOrder(order) {
     return {
       id: String(order.id),
       createdAt: order.createdAt,
       fromZone: order.fromZone,
       toZone: order.toZone,
-      passengerPrice: Number(order.passengerPrice || 0),
-      recommendedPrice: Number(order.recommendedPrice || 0),
-      tripDistanceM: Number(order.tripDistanceM || 0),
-      tripDurationS: Number(order.tripDurationS || 0),
-      pickupM: Number(order.pickupM || 0),
+      passengerPrice: nullableNumber(order.passengerPrice),
+      recommendedPrice: nullableNumber(order.recommendedPrice),
+      tripDistanceM: nullableNumber(order.tripDistanceM),
+      tripDurationS: nullableNumber(order.tripDurationS),
+      pickupM: nullableNumber(order.pickupM),
       payment: "Предложение",
       filtered: Boolean(order.filtered)
     };
