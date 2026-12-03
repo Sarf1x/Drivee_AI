@@ -654,9 +654,10 @@
 
     const notification = data.notification;
     const empty = state.smart.empty;
+    const hiddenCount = (data.hidden || []).length;
 
     els.smartTitle.textContent = empty
-      ? "Заказы рядом не найдены"
+      ? "Другие заказы рядом"
       : "Заказы рядом";
     els.smartSubtitle.hidden = empty;
     const radiusKm = Number(data.radiusM) / 1000;
@@ -668,31 +669,25 @@
       empty ? "mascot--sad" : "mascot--listening"
     }`;
     els.smartBubble.textContent = empty
-      ? "Нет заказов по вашим условиям"
-      : "Нашёл выгодный заказ рядом";
+      ? hiddenCount ? "Подходящего уведомления сейчас нет. Остальные заказы можно открыть ниже." : "Заказов для показа сейчас нет."
+      : "Нашёл подходящий заказ по оценке Drivee Score";
 
     els.smartFound.hidden = empty;
     els.smartEmpty.hidden = !empty;
     els.smartNote.hidden = empty;
 
-    if (!empty) {
+    if (!empty && notification) {
       els.smartPrice.textContent = formatInteger(notification.price);
       els.smartRoute.textContent = `${zoneLabel(notification.fromZone)} – ${zoneLabel(
         notification.toZone
       )}`;
       els.smartPickup.textContent = formatDistancePlain(notification.pickupM);
-      els.smartDuration.textContent = formatMinutes(
-        notification.tripDurationS
-      );
-      els.smartAccept.textContent = `Принять за ${formatInteger(
-        notification.price
-      )} ₽`;
+      els.smartDuration.textContent = formatMinutes(notification.tripDurationS);
+      els.smartAccept.textContent = `Принять за ${formatInteger(notification.price)} ₽`;
       els.smartAccept.disabled = false;
-      renderHiddenOrders();
-    } else {
-      els.hiddenToggle.hidden = true;
-      els.hiddenOrders.hidden = true;
     }
+
+    renderHiddenOrders();
   }
 
   function setSmartEmpty(empty) {
@@ -1376,23 +1371,22 @@
     }
 
     if (els.hiddenOrdersList) {
-      els.hiddenOrdersList.addEventListener("click", (event) => {
+      els.hiddenOrdersList.addEventListener("click", async (event) => {
         const button = event.target.closest("[data-hidden-show]");
         if (!button) return;
         const order = state.smart.data?.hidden?.find(
           (item) => String(item.id) === String(button.dataset.hiddenShow)
         );
-        if (order) {
-          navigate("orders");
-          showToast(
-            `Заказ ${formatInteger(order.price)} ₽ показан в ленте.`
-          );
-          window.setTimeout(() => {
-            const card = Array.from(document.querySelectorAll(".order-card"))
-              .find(item => item.dataset.orderId === String(order.id));
-            card?.scrollIntoView({behavior: "smooth", block: "center"});
-          }, 320);
-        }
+        if (!order) return;
+        await window.DriveeAPI.showOrder(order.id);
+        await loadFeed();
+        navigate("orders");
+        showToast(`Заказ ${formatInteger(order.price)} ₽ показан в ленте.`);
+        window.setTimeout(() => {
+          const card = Array.from(document.querySelectorAll(".order-card"))
+            .find(item => item.dataset.orderId === String(order.id));
+          card?.scrollIntoView({behavior: "smooth", block: "center"});
+        }, 320);
       });
     }
 
