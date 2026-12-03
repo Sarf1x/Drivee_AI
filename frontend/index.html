@@ -407,6 +407,12 @@
 
           <p class="voice-state" id="voice-state" aria-live="polite">Нажмите на микрофон</p>
 
+          <form class="voice-manual" id="voice-manual-form">
+            <label class="sr-only" for="voice-manual-input">Текстовая команда</label>
+            <input id="voice-manual-input" type="text" autocomplete="off" placeholder="Или введите команду текстом">
+            <button class="btn btn--primary" type="submit">Отправить</button>
+          </form>
+
           <div class="voice-chips" id="voice-chips">
             <button class="chip" type="button" data-command="Бери">Бери</button>
             <button class="chip" type="button" data-command="Ставь 400">Ставь 400</button>
