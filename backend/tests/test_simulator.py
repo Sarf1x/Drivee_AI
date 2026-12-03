@@ -129,3 +129,15 @@ def test_load_shift_with_reduced_optional_columns(tmp_path):
     assert len(state["orders"]) == 2
     state = simulator.advance(2)
     assert state["notification"]["passengerPrice"] == 370
+
+
+
+def test_driver_actions_are_saved_to_log(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+    simulator.record_driver_event("accept", "Принял заказ", "100", real_ts="2026-12-01T10:00:03")
+    simulator.record_driver_event("skip", "Пропустил заказ", "101", real_ts="2026-12-01T10:00:04")
+    assert [row["speaker"] for row in simulator.logs] == ["driver", "driver"]
+    assert [row["action"] for row in simulator.logs] == ["accept", "skip"]
+    assert "Принял заказ" in simulator.export_logs()
