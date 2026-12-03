@@ -23,13 +23,8 @@ def test_utf8_bom_is_detected(tmp_path):
     assert detect_csv_encoding(path) == "utf-8-sig"
 
 
-def test_invalid_csv_encoding_has_clear_error(tmp_path):
-    path = tmp_path / "broken.csv"
-    path.write_bytes(b"\xff\xfe\xfa\xfb")
+def test_non_utf8_file_falls_back_to_windows_encoding(tmp_path):
+    path = tmp_path / "legacy.csv"
+    path.write_bytes("название\nводитель\n".encode("cp1251"))
 
-    try:
-        detect_csv_encoding(path)
-    except ValueError as error:
-        assert "Не удалось определить кодировку" in str(error)
-    else:
-        raise AssertionError("Ожидалась ошибка кодировки")
+    assert detect_csv_encoding(path) == "cp1251"
