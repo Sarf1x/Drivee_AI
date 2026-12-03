@@ -88,8 +88,10 @@ def test_voice_command_sets_filter_and_creates_log_rows(tmp_path):
     make_data(tmp_path)
     simulator = ShiftSimulator(data_dir=tmp_path)
     simulator.load_shift("10")
-    result = simulator.command("Только от 300 рублей")
-    assert result["preferences"]["min_price"] == 300
+    result = simulator.command("Только от 400 рублей")
+    assert result["preferences"]["min_price"] == 400
+    filtered = {order["id"]: order["filtered"] for order in simulator.state()["orders"]}
+    assert filtered == {"100": True, "101": False}
     assert len(simulator.logs) == 1
     assert simulator.logs[0]["speaker"] == "driver"
     assert simulator.logs[0]["action"] == "command"
