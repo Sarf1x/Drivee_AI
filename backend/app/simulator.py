@@ -25,6 +25,7 @@ class ShiftSimulator:
         self.shift_id: str | None = None
         self.driver_id: str | None = None
         self.clock: datetime | None = None
+        self.start_clock: datetime | None = None
         self.end_clock: datetime | None = None
         self.preferences = {"min_price": None, "max_pickup_km": None, "exclude_to_zone": None}
         self.logs: list[dict[str, Any]] = []
@@ -126,7 +127,8 @@ class ShiftSimulator:
             self.frames = {"feed": feed, "smart": smart}
             self.shift_id = str(shift_id)
             self.driver_id = str(feed.iloc[0]["driver_id"])
-            self.clock = feed.iloc[0]["ts"].to_pydatetime()
+            self.start_clock = feed.iloc[0]["ts"].to_pydatetime()
+            self.clock = self.start_clock
             self.end_clock = feed.iloc[-1]["ts"].to_pydatetime()
             self.preferences = {"min_price": None, "max_pickup_km": None, "exclude_to_zone": None}
             self.logs = []
@@ -199,6 +201,8 @@ class ShiftSimulator:
                 "shiftId": self.shift_id,
                 "driverId": self.driver_id,
                 "clock": self.clock.strftime("%Y-%m-%d %H:%M:%S"),
+                "startClock": self.start_clock.strftime("%Y-%m-%d %H:%M:%S"),
+                "endClock": self.end_clock.strftime("%Y-%m-%d %H:%M:%S"),
                 "finished": self.end_clock is not None and self.clock >= self.end_clock,
                 "driverZone": self._number(snapshot.get("driver_zone")),
                 "radiusM": self._number(snapshot.get("radius_m")),
