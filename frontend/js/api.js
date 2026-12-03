@@ -155,12 +155,13 @@
           score: scored.score,
           recommendation: true
         },
-        hidden: (recommendations.orders || [])
+        hidden: (state.orders || [])
           .filter(item => String(item.id) !== String(notification.id))
           .map(item => ({
             id: String(item.id),
             price: nullableNumber(item.passengerPrice),
-            pickupM: nullableNumber(item.pickupM)
+            pickupM: nullableNumber(item.pickupM),
+            canEvaluate: [item.passengerPrice, item.pickupM, item.tripDistanceM, item.tripDurationS].every(value => value !== null && value !== undefined)
           })),
         radiusM: state.radiusM,
         ttlSeconds: notification.ttlSeconds
@@ -232,7 +233,7 @@
     },
 
     async downloadLogs() {
-      window.open(`${API_BASE}/api/simulator/logs`, "_blank");
+      window.location.assign(`${API_BASE}/api/simulator/logs`);
     }
   };
 })();
