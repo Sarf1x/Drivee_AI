@@ -358,3 +358,22 @@ def test_smart_notification_expires_after_six_simulated_seconds(tmp_path):
     assert simulator.state()["notification"]["ttlSeconds"] == 0
     simulator.advance(1)
     assert simulator.state()["notification"] is None
+
+
+def test_zone_question_returns_historical_zone_recommendation(tmp_path, monkeypatch):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+
+    def zone_recommendations(current_zone, hour, top_n=5):
+        assert current_zone == 1
+        assert hour == 10
+        assert top_n == 1
+        return pd.DataFrame([{"zone": 3, "distance_km": 2.4}])
+
+    monkeypatch.setattr("app.simulator.engine.get_zone_recommendations", zone_recommendations)
+    result = simulator.command("Где больше заказов?")
+
+    assert result["intent"] == "info"
+    assert "зону 3" in result["text"]
+    assert "2.4 километра" in result["text"]
