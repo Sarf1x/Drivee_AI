@@ -1,15 +1,33 @@
+from pathlib import Path
+
 import pandas as pd
 
-from app.csv_runtime import load_csv
+from app.csv_runtime import BASE_DIR, detect_csv_encoding, load_csv
 from app.drivee_engine import DriveeEngine
 
 
+def load_reference_csv(filename):
+    frame = load_csv(filename, optional=True)
+    if not frame.empty:
+        return frame
+
+    fallback = BASE_DIR / filename
+    if not fallback.is_file():
+        return frame
+
+    return pd.read_csv(
+        fallback,
+        encoding=detect_csv_encoding(fallback),
+        low_memory=False
+    )
+
+
 def load_engine():
-    stats = load_csv("zone_stats.csv", optional=True)
-    distances = load_csv("zone_distances.csv", optional=True)
+    stats = load_reference_csv("zone_stats.csv")
+    distances = load_reference_csv("zone_distances.csv")
 
     if stats.empty:
-        demand = load_csv("zone_demand.csv", optional=True)
+        demand = load_reference_csv("zone_demand.csv")
         if not demand.empty and {"zone", "orders"}.issubset(demand.columns):
             demand["orders"] = pd.to_numeric(demand["orders"], errors="coerce").fillna(0)
             group_columns = ["zone"]
