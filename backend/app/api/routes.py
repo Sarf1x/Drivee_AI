@@ -304,7 +304,7 @@ def simulator_command(payload: CommandRequest, http_request: Request):
                 result["aiPowered"] = False
             except Exception as error:
                 raise HTTPException(status_code=502, detail="Сервис Yandex AI временно недоступен.") from error
-            simulator.log_assistant("info", result["text"], result.get("orderId"), result.get("bid"))
+        simulator.log_assistant("info", result.get("text", ""), result.get("orderId"), result.get("bid"))
         return {"status": "success", **result}
     except (RuntimeError, ValueError) as error:
         raise HTTPException(status_code=400, detail=str(error))
