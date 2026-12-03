@@ -369,7 +369,7 @@ class ShiftSimulator:
             smart = self.frames["smart"]
             notification = None
             if not smart.empty:
-                active = smart[(smart["sent_ts"] <= pd.Timestamp(self.clock)) & (smart["sent_ts"] + pd.Timedelta(seconds=6) >= pd.Timestamp(self.clock))]
+                active = smart[(smart["sent_ts"] <= pd.Timestamp(self.clock)) & (smart["sent_ts"] + pd.Timedelta(seconds=6) > pd.Timestamp(self.clock))]
                 if not active.empty:
                     row = active.iloc[-1]
                     notification = self._payload(self._normalize_id(row["order_id"]), row.get("pickup_m"))
