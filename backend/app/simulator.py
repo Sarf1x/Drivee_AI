@@ -418,8 +418,28 @@ class ShiftSimulator:
                 intent = "filter"
             elif any(term in normalized for term in ("сколько я заработал", "мой заработок", "доход за смену", "сколько поездок")):
                 answer = "В этом фрагменте нет итогов поездок. Точный заработок неизвестен."
-            elif any(term in normalized for term in ("где больше заказов", "где сейчас спрос", "сколько заказов рядом", "что в ленте", "есть заказы")):
-                answer = f"В ленте {len(current['orders'])} заказов. Ваша зона {current['driverZone']}."
+            elif any(term in normalized for term in ("где больше заказов", "где сейчас спрос", "куда сместиться", "куда поехать дальше")):
+                driver_zone = current["driverZone"]
+                if driver_zone is None:
+                    answer = "Не вижу вашу зону. В ленте сейчас {} заказов.".format(len(current["orders"]))
+                else:
+                    zones = engine.get_zone_recommendations(
+                        current_zone=int(driver_zone),
+                        hour=self.clock.hour,
+                        top_n=1
+                    )
+                    if zones.empty:
+                        answer = "По статистике не удалось выбрать другую зону."
+                    else:
+                        target = zones.iloc[0]
+                        target_zone = self._normalize_id(target.get("zone"))
+                        distance = self._number(target.get("distance_km"))
+                        answer = f"По историческому спросу попробуйте зону {target_zone}"
+                        if distance is not None:
+                            answer += f", примерно {distance:.1f} километра"
+                        answer += "." 
+            elif any(term in normalized for term in ("сколько заказов рядом", "что в ленте", "есть заказы")):
+                answer = f"В ленте {len(current['orders'])} заказов."
             elif any(term in normalized for term in ("какая зона", "где я", "моя зона")):
                 answer = f"Вы в зоне {current['driverZone']}."
             elif any(term in normalized for term in ("сколько поставить", "какую ставку", "какую цену предложить")):
