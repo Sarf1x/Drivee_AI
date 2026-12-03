@@ -66,6 +66,23 @@ def simulator_recommendations():
         raise HTTPException(status_code=409, detail=str(error))
 
 
+class DriverEventRequest(BaseModel):
+    action: str = Field(pattern="^(accept|skip|bid)$")
+    text: str = Field(min_length=1, max_length=500)
+    order_id: str | None = None
+    bid: float | None = Field(default=None, ge=0)
+    real_ts: str | None = None
+
+
+@router.post("/simulator/driver-event")
+def simulator_driver_event(request: DriverEventRequest):
+    try:
+        simulator.record_driver_event(request.action, request.text, request.order_id, request.bid, request.real_ts)
+        return {"status": "success"}
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
 class SimulatorEventRequest(BaseModel):
     action: str = Field(pattern="^(announce|recommend|info)$")
     text: str = Field(min_length=1, max_length=500)
