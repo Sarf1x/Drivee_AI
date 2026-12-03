@@ -78,7 +78,7 @@ class ShiftSimulator:
     def load_shift(self, shift_id: str, start_ts: str | None = None) -> dict[str, Any]:
         with self.lock:
             feed_path = self._path("feed_snapshots.csv")
-            smart_path = self._path("smart_notifications.csv")
+            smart_path = self.data_dir / "smart_notifications.csv"
             orders_path = self._path("orders.csv")
             feed_required = {"shift_id", "driver_id", "ts", "driver_zone", "radius_m", "order_ids", "pickup_m"}
             smart_required = {"shift_id", "driver_id", "order_id", "sent_ts", "driver_zone", "price", "pickup_m", "wave"}
@@ -88,11 +88,12 @@ class ShiftSimulator:
                 part = chunk[chunk["shift_id"].astype(str) == str(shift_id)]
                 if not part.empty:
                     feed_parts.append(part)
-            for chunk in self._chunks(smart_path):
-                self._validate_columns(chunk, smart_path.name, smart_required)
-                part = chunk[chunk["shift_id"].astype(str) == str(shift_id)]
-                if not part.empty:
-                    smart_parts.append(part)
+            if smart_path.is_file():
+                for chunk in self._chunks(smart_path):
+                    self._validate_columns(chunk, smart_path.name, smart_required)
+                    part = chunk[chunk["shift_id"].astype(str) == str(shift_id)]
+                    if not part.empty:
+                        smart_parts.append(part)
             if not feed_parts:
                 raise ValueError(f"Смена {shift_id} не найдена в снимках ленты")
             feed = pd.concat(feed_parts, ignore_index=True)
@@ -115,10 +116,12 @@ class ShiftSimulator:
                 order_ids.update(item for item in value.split(";") if item)
             if not smart.empty:
                 order_ids.update(smart["order_id"].dropna().astype(str))
-            order_required = {"order_id", "created_ts", "from_zone", "to_zone", "trip_distance_m", "trip_duration_s", "passenger_price", "recommended_price"}
+            order_required = {"order_id", "created_ts", "from_zone", "to_zone", "trip_distance_m", "trip_duration_s", "passenger_price"}
             order_parts = []
             for chunk in self._chunks(orders_path):
                 self._validate_columns(chunk, orders_path.name, order_required)
+                if "recommended_price" not in chunk.columns:
+                    chunk["recommended_price"] = pd.NA
                 part = chunk[chunk["order_id"].astype(str).isin(order_ids)]
                 if not part.empty:
                     order_parts.append(part)
