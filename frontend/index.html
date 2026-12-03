@@ -158,20 +158,6 @@
               </div>
               <button class="btn btn--primary smart-offer__bid" type="button" id="smart-bid">Предложите свою цену</button>
             </article>
-
-            <button class="hidden-toggle" type="button" id="hidden-toggle" aria-expanded="false" aria-controls="hidden-orders">
-              <span id="hidden-toggle-label">Показать ещё 3 заказа</span>
-              <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>
-            </button>
-
-            <section class="hidden-orders" id="hidden-orders" aria-label="Скрытые заказы" hidden>
-              <header class="hidden-orders__head">
-                <h2>другие заказы</h2>
-                <p>остальные предложения текущей ленты</p>
-              </header>
-              <ul class="hidden-orders__list" id="hidden-orders-list"></ul>
-              <button class="hidden-collapse" type="button" id="hidden-collapse">Свернуть</button>
-            </section>
           </div>
 
           <div class="smart-empty" id="smart-empty" hidden>
@@ -179,6 +165,20 @@
               <button class="btn btn--primary smart-reset" type="button" id="smart-reset">Сбросить фильтры</button>
             </div>
           </div>
+
+          <button class="hidden-toggle" type="button" id="hidden-toggle" aria-expanded="false" aria-controls="hidden-orders" hidden>
+            <span id="hidden-toggle-label">Показать другие заказы</span>
+            <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>
+          </button>
+
+          <section class="hidden-orders" id="hidden-orders" aria-label="Другие заказы" hidden>
+            <header class="hidden-orders__head">
+              <h2>другие заказы</h2>
+              <p>предложения, которые можно открыть вручную</p>
+            </header>
+            <ul class="hidden-orders__list" id="hidden-orders-list"></ul>
+            <button class="hidden-collapse" type="button" id="hidden-collapse">Свернуть</button>
+          </section>
 
           <p class="smart-note" id="smart-note">Помощник фильтрует остальные предложения</p>
         </div>
