@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from app.ai_client import ask_ai
+from app.ai_client import ai_status, ask_ai
 from app.analytics import engine
 from app.dataset_loader import DatasetLoader
 from app.simulator import ShiftSimulator
@@ -295,7 +295,7 @@ def simulator_command(payload: CommandRequest, http_request: Request):
                 result["text"] = ask_ai(_build_driver_ai_input(payload.text))
                 result["aiPowered"] = True
             except RuntimeError:
-                result["text"] = "Свободный ответ ИИ не настроен. Проверьте YANDEX_API_KEY, YANDEX_FOLDER_ID и YANDEX_PROMPT_ID в backend/.env."
+                result["text"] = "Yandex AI не настроен. Проверьте YANDEX_API_KEY и YANDEX_FOLDER_ID в backend/.env."
                 result["aiPowered"] = False
             except Exception as error:
                 raise HTTPException(status_code=502, detail="Сервис Yandex AI временно недоступен.") from error
@@ -320,6 +320,11 @@ def simulator_save_logs():
         return {"status": "success", "path": simulator.save_logs()}
     except OSError as error:
         raise HTTPException(status_code=500, detail="Не удалось сохранить log.csv") from error
+
+
+@router.get("/assistant/status")
+def assistant_status():
+    return {"status": "success", **ai_status()}
 
 
 @router.post("/assistant/message")
