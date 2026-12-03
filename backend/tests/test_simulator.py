@@ -152,3 +152,17 @@ def test_load_shift_when_feed_has_no_order_columns(tmp_path):
     state = simulator.load_shift("10")
     assert state["orders"] == []
     assert state["driverZone"] == 1
+
+
+def test_voice_accept_and_skip_are_logged_as_driver_actions(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+    accepted = simulator.command("бери")
+    assert accepted["intent"] == "accept"
+    assert accepted["orderId"] is not None
+    skipped = simulator.command("пропусти")
+    assert skipped["intent"] == "skip"
+    actions = [row["action"] for row in simulator.logs if row["speaker"] == "driver"]
+    assert "accept" in actions
+    assert "skip" in actions
