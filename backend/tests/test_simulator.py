@@ -478,3 +478,47 @@ def test_region_filter_hides_unknown_destination(tmp_path, monkeypatch):
 
     assert simulator._filtered({"passengerPrice": 350, "pickupM": 500, "toZone": None})
     assert simulator._filtered({"passengerPrice": 350, "pickupM": 500, "toZone": 2})
+
+
+def test_csv_diagnostics_marks_complete_final_dataset_as_ready(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    report = simulator.diagnostics()
+
+    assert report["ready"] is True
+    assert report["recommendations_ready"] is True
+    assert all(item["status"] == "success" for item in report["checks"])
+
+
+def test_csv_diagnostics_allows_missing_optional_smart_file(tmp_path):
+    make_data(tmp_path)
+    (tmp_path / "smart_notifications.csv").unlink()
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    report = simulator.diagnostics()
+
+    assert report["ready"] is True
+    assert report["recommendations_ready"] is True
+    assert any("smart_notifications.csv" in warning for warning in report["warnings"])
+
+
+def test_invalid_optional_smart_file_does_not_block_shift_load(tmp_path):
+    make_data(tmp_path)
+    pd.DataFrame([{"order_id": 100}]).to_csv(tmp_path / "smart_notifications.csv", index=False)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    report = simulator.diagnostics()
+
+    assert report["ready"] is True
+    assert any("smart_notifications.csv" in warning for warning in report["warnings"])
+    state = simulator.load_shift("10")
+    assert state["notification"] is None
+    assert len(state["orders"]) == 2
+
+
+def test_csv_diagnostics_reports_missing_core_file(tmp_path):
+    make_data(tmp_path)
+    (tmp_path / "orders.csv").unlink()
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    report = simulator.diagnostics()
+
+    assert report["ready"] is False
+    assert any("orders.csv" in error for error in report["errors"])
