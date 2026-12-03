@@ -71,6 +71,9 @@ def test_load_shift_from_reduced_csv_without_outcome_columns(tmp_path):
     state = simulator.advance(2)
     assert state["notification"]["id"] == "100"
     assert state["notification"]["passengerPrice"] == 370
+    scored = simulator.recommendations(record_events=False)
+    smart_order = next(item for item in scored["orders"] if item["id"] == "100")
+    assert smart_order["passengerPrice"] == 370
 
 
 def test_simulator_uses_latest_snapshot_only_after_clock_advances(tmp_path):
