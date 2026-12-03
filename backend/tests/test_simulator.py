@@ -626,3 +626,32 @@ def test_replayed_ai_command_does_not_duplicate_driver_log(tmp_path):
 
     assert result["intent"] == "filter"
     assert len(simulator.logs) == 1
+
+
+
+def test_completed_trip_is_included_in_backend_shift_summary(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+    simulator.advance(120)
+
+    first = simulator.record_trip_completion("100", 370)
+    assert first["rides"] == 1
+    assert first["earnings"] == 370
+    assert first["workMinutes"] == 2
+
+    second = simulator.record_trip_completion("101", 450)
+    assert second["rides"] == 2
+    assert second["earnings"] == 820
+    assert len([row for row in simulator.logs if row["action"] == "trip_complete"]) == 2
+
+
+def test_trip_completion_requires_active_shift_and_valid_amount(tmp_path):
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    with pytest.raises(RuntimeError, match="Сначала загрузите смену"):
+        simulator.record_trip_completion("100", 300)
+
+    make_data(tmp_path)
+    simulator.load_shift("10")
+    with pytest.raises(ValueError, match="Некорректная сумма"):
+        simulator.record_trip_completion("100", -1)
