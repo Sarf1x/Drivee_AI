@@ -126,7 +126,8 @@
   }
 
   function formatInteger(value) {
-    return rub.format(value).replace(/\u00A0/g, " ");
+    if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
+    return rub.format(Number(value)).replace(/\u00A0/g, " ");
   }
 
   function formatRating(value) {
