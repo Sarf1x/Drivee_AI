@@ -105,6 +105,13 @@ def _build_driver_ai_input(message: str) -> str:
                     f"категория={best.get('category')}."
                 )
             context.append(f"Оценено заказов: {len(recommendations.get('orders') or [])}.")
+            bid_reference = simulator._historical_bid_reference()
+            if bid_reference:
+                context.append(
+                    "Историческая медиана прошлых ставок до начала выбранной смены: "
+                    f"{bid_reference['median']} рублей по {bid_reference['count']} записям. "
+                    "Это ориентир, а не прогноз результата."
+                )
         except (RuntimeError, ValueError, TypeError):
             context.append("Рекомендации по текущим заказам недоступны.")
 
@@ -115,13 +122,19 @@ def _build_driver_ai_input(message: str) -> str:
         )
         if value_column in stats.columns:
             stats[value_column] = pd.to_numeric(stats[value_column], errors="coerce")
-            if "slot_start" in stats.columns and simulator.clock is not None:
+            if "slot_start" in stats.columns:
                 slots = pd.to_datetime(stats["slot_start"], errors="coerce")
-                completed_slot = simulator.clock.floor("15min") - pd.Timedelta(minutes=15)
-                eligible = stats[slots <= completed_slot]
-                if not eligible.empty:
-                    eligible_slots = pd.to_datetime(eligible["slot_start"], errors="coerce")
-                    stats = eligible[eligible_slots == eligible_slots.max()]
+                if simulator.clock is not None:
+                    completed_slot = simulator.clock.floor("15min") - pd.Timedelta(minutes=15)
+                    eligible = stats[slots <= completed_slot]
+                    if eligible.empty:
+                        stats = eligible
+                    else:
+                        eligible_slots = pd.to_datetime(eligible["slot_start"], errors="coerce")
+                        stats = eligible[eligible_slots == eligible_slots.max()]
+                else:
+                    latest_slot = slots.max()
+                    stats = stats[slots == latest_slot] if pd.notna(latest_slot) else stats.iloc[0:0]
             elif "hour" in stats.columns:
                 hour = simulator.clock.hour if simulator.clock else datetime.now().hour
                 stats["hour"] = pd.to_numeric(stats["hour"], errors="coerce")

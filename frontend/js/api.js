@@ -132,17 +132,9 @@
           .map(order => String(order.id))
       );
       const orders = state.orders
-        .filter(order => !acceptedOrders.has(String(order.id)) && (!order.filtered || revealedOrders.has(String(order.id))))
+        .filter(order => !acceptedOrders.has(String(order.id)))
         .map(mapOrder);
-      const otherOrders = state.orders
-        .filter(order => !acceptedOrders.has(String(order.id)) && !recommendedIds.has(String(order.id)))
-        .map(order => ({
-          id: String(order.id),
-          price: nullableNumber(order.passengerPrice),
-          pickupM: nullableNumber(order.pickupM),
-          filtered: Boolean(order.filtered),
-          canEvaluate: [order.passengerPrice, order.pickupM, order.tripDistanceM, order.tripDurationS].every(value => value !== null && value !== undefined)
-        }));
+      const otherOrders = [];
       if (state.notification) {
         const notificationId = String(state.notification.id);
         if (!recommendedIds.has(notificationId) && !acceptedOrders.has(notificationId) && !otherOrders.some(order => order.id === notificationId)) {
