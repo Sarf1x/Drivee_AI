@@ -1076,7 +1076,7 @@
     els.voiceResult.hidden = false;
     state.voiceBusy = false;
 
-    if ("speechSynthesis" in window && answer.text) {
+    if ("speechSynthesis" in window && answer.text && state.currentRoute !== "trip") {
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(answer.text);
       utterance.lang = "ru-RU";
