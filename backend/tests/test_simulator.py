@@ -242,3 +242,38 @@ def test_combined_voice_filter_applies_price_and_pickup_limits(tmp_path):
     assert result["intent"] == "filter"
     assert result["preferences"]["min_price"] == 300
     assert result["preferences"]["max_pickup_km"] == 3
+
+
+def test_available_shifts_aggregates_csv_in_chunks(tmp_path, monkeypatch):
+    pd.DataFrame([
+        {"shift_id": 10, "driver_id": 20, "ts": "2026-12-01 10:00:00"},
+        {"shift_id": 10, "driver_id": 20, "ts": "2026-12-01 10:00:05"},
+        {"shift_id": 11, "driver_id": 21, "ts": "2026-12-01 11:00:00"},
+        {"shift_id": pd.NA, "driver_id": 20, "ts": "2026-12-01 12:00:00"}
+    ]).to_csv(tmp_path / "feed_snapshots.csv", index=False)
+
+    original_chunks = ShiftSimulator._chunks
+
+    def one_row_chunks(path, chunksize=100_000):
+        yield from pd.read_csv(path, chunksize=1)
+
+    monkeypatch.setattr(ShiftSimulator, "_chunks", staticmethod(one_row_chunks))
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    shifts = simulator.available_shifts()
+
+    assert shifts == [
+        {
+            "shift_id": "10",
+            "driver_id": "20",
+            "start": "2026-12-01 10:00:00",
+            "end": "2026-12-01 10:00:05",
+            "snapshots": 2
+        },
+        {
+            "shift_id": "11",
+            "driver_id": "21",
+            "start": "2026-12-01 11:00:00",
+            "end": "2026-12-01 11:00:00",
+            "snapshots": 1
+        }
+    ]
