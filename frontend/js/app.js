@@ -1199,9 +1199,9 @@
           : "CSV готовы: смены и параметры заказов распознаны.";
       }
       if (!diagnostics.ready) {
-        els.shiftSelect.replaceChildren(new Option("Проверьте CSV-файлы", ""));
-        els.shiftSelect.disabled = true;
-        if (els.startShift) els.startShift.disabled = true;
+        els.shiftSelect.replaceChildren(new Option("Начать без CSV-файлов", "__empty__"));
+        els.shiftSelect.disabled = false;
+        if (els.startShift) els.startShift.disabled = false;
         return;
       }
 
@@ -1224,9 +1224,9 @@
         els.shiftSelect.value = requested;
       }
     } catch (error) {
-      els.shiftSelect.replaceChildren(new Option("Не удалось загрузить список смен", ""));
-      els.shiftSelect.disabled = true;
-      if (els.startShift) els.startShift.disabled = true;
+      els.shiftSelect.replaceChildren(new Option("Начать без CSV-файлов", "__empty__"));
+      els.shiftSelect.disabled = false;
+      if (els.startShift) els.startShift.disabled = false;
       if (els.csvDiagnostics) {
         els.csvDiagnostics.dataset.status = "error";
         els.csvDiagnostics.textContent = error.message || "Не удалось проверить CSV";
@@ -1241,6 +1241,38 @@
         els.startShift.disabled = true;
         try {
           const shiftId = els.shiftSelect?.value;
+          if (shiftId === "__empty__" || !shiftId) {
+            state.activeTrip = null;
+            state.smart.data = null;
+            state.smart.empty = true;
+            state.smart.expired = false;
+            state.feed = {snapshotTs: new Date().toISOString(), orders: [], otherOrders: [], fatigue: {active: false}};
+            state.orders = [];
+            state.feedLoaded = true;
+            state.today = {
+              earnings: null,
+              rides: null,
+              workMinutes: null,
+              startedAt: Date.now(),
+              idleMinutes: null,
+              advice: "Итоги и рекомендации появятся после загрузки данных смены."
+            };
+            if (els.csvDiagnostics) {
+              els.csvDiagnostics.dataset.status = "warning";
+              els.csvDiagnostics.textContent = "Смена запущена без CSV. Заказы и аналитика пока недоступны.";
+            }
+            if (els.feedEmpty) {
+              const title = $(".feed-empty__title", els.feedEmpty);
+              const description = $(".feed-empty__text", els.feedEmpty);
+              if (title) title.textContent = "CSV-файлы пока не загружены";
+              if (description) description.textContent = "Смена открыта. Лента заказов и аналитика появятся после загрузки файлов организаторов.";
+            }
+            renderShiftNumbers();
+            renderFeed();
+            navigate("orders");
+            showToast("Смена начата без CSV · ожидание данных");
+            return;
+          }
           if (!shiftId) throw new Error("Выберите смену из CSV");
           await window.DriveeAPI.loadShift(shiftId);
           state.activeTrip = null;
