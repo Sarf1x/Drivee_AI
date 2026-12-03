@@ -655,3 +655,21 @@ def test_trip_completion_requires_active_shift_and_valid_amount(tmp_path):
     simulator.load_shift("10")
     with pytest.raises(ValueError, match="Некорректная сумма"):
         simulator.record_trip_completion("100", -1)
+
+
+
+def test_trip_completion_rejects_unknown_and_duplicate_orders(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+
+    with pytest.raises(ValueError, match="не относится"):
+        simulator.record_trip_completion("999", 300)
+
+    simulator.record_trip_completion("100", 300)
+    with pytest.raises(ValueError, match="уже учтена"):
+        simulator.record_trip_completion("100", 300)
+
+    summary = simulator.shift_summary()
+    assert summary["rides"] == 1
+    assert summary["earnings"] == 300
