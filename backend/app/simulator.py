@@ -740,8 +740,9 @@ class ShiftSimulator:
                     needs_ai = True
                 now = datetime.now().isoformat(timespec="milliseconds")
                 self._append("", "driver", None, "command", None, text, real_ts or now)
-                if not needs_ai:
-                    self._append("", "assistant", None, "info", None, answer, now)
+                # Все информационные ответы формирует Yandex AI; локальный текст остаётся
+                # резервным вариантом, если внешний сервис не настроен или недоступен.
+                needs_ai = True
                 return {
                     "intent": "info",
                     "text": answer,
@@ -891,7 +892,7 @@ class ShiftSimulator:
             "orderId": order_id,
             "bid": bid,
             "preferences": self.preferences.copy(),
-            "needs_ai": answer == "Не распознал команду.",
+            "needs_ai": intent == "info",
             "latencyMs": round((time.perf_counter() - started) * 1000, 2)
         }
 
