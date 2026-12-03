@@ -1,29 +1,32 @@
 import os
-from openai import OpenAI
+
 from dotenv import load_dotenv
+from openai import OpenAI
+
 
 load_dotenv()
 
-YANDEX_API_KEY = os.getenv("YANDEX_API_KEY")
-YANDEX_FOLDER_ID = os.getenv("YANDEX_FOLDER_ID")
-YANDEX_PROMPT_ID = os.getenv("YANDEX_PROMPT_ID")
-
-if not all([YANDEX_API_KEY, YANDEX_FOLDER_ID, YANDEX_PROMPT_ID]):
-    raise ValueError("Не заданы настройки Yandex AI")
-
-client = OpenAI(
-    api_key=YANDEX_API_KEY,
-    base_url="https://ai.api.cloud.yandex.net/v1",
-    project=YANDEX_FOLDER_ID,
-)
-
 
 def ask_ai(message: str) -> str:
-    response = client.responses.create(
-        prompt={
-            "id": YANDEX_PROMPT_ID,
-        },
-        input=message,
-    )
+    api_key = os.getenv("YANDEX_API_KEY")
+    folder_id = os.getenv("YANDEX_FOLDER_ID")
+    prompt_id = os.getenv("YANDEX_PROMPT_ID")
 
-    return response.output_text
+    if not all((api_key, folder_id, prompt_id)):
+        raise RuntimeError("Не настроены переменные YANDEX_API_KEY, YANDEX_FOLDER_ID и YANDEX_PROMPT_ID")
+
+    client = OpenAI(
+        api_key=api_key,
+        base_url="https://ai.api.cloud.yandex.net/v1",
+        project=folder_id,
+        timeout=20.0,
+        max_retries=1
+    )
+    response = client.responses.create(
+        prompt={"id": prompt_id},
+        input=message
+    )
+    answer = getattr(response, "output_text", None)
+    if not answer:
+        raise RuntimeError("Yandex AI вернул пустой ответ")
+    return answer.strip()
