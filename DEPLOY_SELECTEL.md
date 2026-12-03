@@ -86,7 +86,7 @@ cp backend/.env.example backend/.env
 nano backend/.env
 ```
 
-В `backend/.env` укажите `YANDEX_API_KEY` и `YANDEX_FOLDER_ID`. `YANDEX_PROMPT_ID` можно оставить пустым: тогда приложение использует `YANDEX_MODEL_URI` или `gpt://<folder_id>/yandexgpt/latest`. Не переименовывайте шаблон — копируйте его, чтобы он оставался в репозитории.
+В `backend/.env` укажите `YANDEX_API_KEY` и `YANDEX_FOLDER_ID`. `YANDEX_PROMPT_ID` можно оставить пустым: тогда приложение использует `YANDEX_MODEL_URI` или `gpt://<folder_id>/yandexgpt-5.1`. Не переименовывайте шаблон — копируйте его, чтобы он оставался в репозитории.
 
 Укажите настоящие значения:
 ```dotenv
