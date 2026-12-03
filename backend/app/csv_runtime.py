@@ -8,7 +8,7 @@ import pandas as pd
 BASE_DIR = Path(__file__).resolve().parent
 
 
-def detect_csv_encoding(path, encodings=("utf-8", "utf-8-sig", "cp1251"), chunk_size=1024 * 1024):
+def detect_csv_encoding(path, encodings=("utf-8-sig", "utf-8", "cp1251"), chunk_size=1024 * 1024):
     for encoding in encodings:
         decoder = codecs.getincrementaldecoder(encoding)()
         try:
