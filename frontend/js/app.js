@@ -533,20 +533,29 @@
     return state.activeTrip;
   }
 
-  function finishTrip() {
+  async function finishTrip() {
     const completed = state.activeTrip;
-    if (completed) {
-      if (!state.today) {
-        state.today = {earnings: 0, rides: 0, workMinutes: 0, startedAt: Date.now(), idleMinutes: 0, advice: "Показан расчёт по завершённым поездкам симуляции."};
-      }
-      const price = Number(completed.price);
-      if (Number.isFinite(price)) state.today.earnings = Number(state.today.earnings || 0) + price;
-      state.today.rides = Number(state.today.rides || 0) + 1;
-      renderShiftNumbers();
+    if (!completed) return;
+
+    const amount = Number(completed.price);
+    if (!completed.id || !Number.isFinite(amount) || amount < 0) {
+      showToast("Не удалось определить заказ или сумму поездки");
+      return;
     }
-    state.activeTrip = null;
-    navigate("orders");
-    showToast("Поездка завершена. Выплата добавлена в итоги симуляции.");
+
+    if (els.finishTrip) els.finishTrip.disabled = true;
+    try {
+      await window.DriveeAPI.completeTrip(completed.id, amount);
+      state.activeTrip = null;
+      await loadShiftSummary();
+      await loadFeed();
+      navigate("orders");
+      showToast("Поездка завершена. Выплата учтена в итогах смены.");
+    } catch (error) {
+      showToast(error.message || "Не удалось сохранить завершение поездки");
+    } finally {
+      if (els.finishTrip) els.finishTrip.disabled = false;
+    }
   }
 
   function openSummary() {
