@@ -342,7 +342,8 @@ class ShiftSimulator:
                 intent = "filter"
             elif any(term in normalized for term in ("не дальше", "не больше", "подача не более", "максимум подачи")) and number is not None and any(term in normalized for term in ("км", "километр", "метр")):
                 distance = number
-                self.preferences["max_pickup_km"] = distance / 1000 if "метр" in normalized and "км" not in normalized else distance
+                is_kilometers = "км" in normalized or "километр" in normalized
+                self.preferences["max_pickup_km"] = distance if is_kilometers else distance / 1000
                 answer = f"Понял. Подача до {self.preferences['max_pickup_km']:g} км."
                 intent = "filter"
             elif any(term in normalized for term in ("в область не беру", "в область не еду", "в область не езжу", "не беру область", "не еду в область", "без области")):
