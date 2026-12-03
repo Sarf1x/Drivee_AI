@@ -15,6 +15,23 @@ from app.csv_runtime import get_data_dir
 from app.analytics import engine
 
 
+NUMBER_WORDS = {
+    "один": 1, "одна": 1, "одно": 1, "одного": 1, "одну": 1,
+    "два": 2, "две": 2, "двух": 2,
+    "три": 3, "трех": 3, "трёх": 3,
+    "четыре": 4, "четырех": 4, "четырёх": 4,
+    "пять": 5, "пяти": 5,
+    "шесть": 6, "шести": 6,
+    "семь": 7, "семи": 7,
+    "восемь": 8, "восьми": 8,
+    "девять": 9, "девяти": 9,
+    "десять": 10, "десяти": 10,
+    "сто": 100, "двести": 200, "триста": 300,
+    "четыреста": 400, "пятьсот": 500, "шестьсот": 600,
+    "семьсот": 700, "восемьсот": 800, "девятьсот": 900
+}
+
+
 class ShiftSimulator:
     def __init__(self, data_dir: Path | None = None, log_path: Path | None = None):
         self.data_dir = data_dir or get_data_dir()
@@ -305,6 +322,9 @@ class ShiftSimulator:
             raise ValueError("Пустая команда")
 
         match = re.search(r"(\d+(?:[.,]\d+)?)", normalized)
+        number = float(match.group(1).replace(",", ".")) if match else None
+        if number is None:
+            number = next((value for word, value in NUMBER_WORDS.items() if re.search(rf"\b{word}\b", normalized)), None)
         answer = "Не распознал команду."
         intent = "info"
         bid = None
@@ -314,17 +334,18 @@ class ShiftSimulator:
             current = self.state()
             ranked = self.recommendations(record_events=False)["orders"]
             best = next((item for item in ranked if item.get("recommend")), None)
+            top_order = ranked[0] if ranked else None
 
-            if any(term in normalized for term in ("только от", "минимум", "не меньше", "цена от")) and match:
-                self.preferences["min_price"] = float(match.group(1).replace(",", "."))
+            if any(term in normalized for term in ("только от", "минимум", "не меньше", "цена от")) and number is not None:
+                self.preferences["min_price"] = number
                 answer = f"Понял. От {int(self.preferences['min_price'])} рублей."
                 intent = "filter"
-            elif any(term in normalized for term in ("не дальше", "подача не более", "максимум подачи")) and match:
-                distance = float(match.group(1).replace(",", "."))
+            elif any(term in normalized for term in ("не дальше", "не больше", "подача не более", "максимум подачи")) and number is not None and any(term in normalized for term in ("км", "километр", "метр")):
+                distance = number
                 self.preferences["max_pickup_km"] = distance / 1000 if "метр" in normalized and "км" not in normalized else distance
                 answer = f"Понял. Подача до {self.preferences['max_pickup_km']:g} км."
                 intent = "filter"
-            elif any(term in normalized for term in ("в область не беру", "в область не еду", "не беру область", "не еду в область", "без области")):
+            elif any(term in normalized for term in ("в область не беру", "в область не еду", "в область не езжу", "не беру область", "не еду в область", "без области")):
                 self.preferences["exclude_to_zone"] = "other"
                 answer = "Понял. Без поездок в область."
                 intent = "filter"
@@ -353,25 +374,28 @@ class ShiftSimulator:
                         answer = f"Заказ {int(price)} рублей. Данных о ставках конкурентов нет."
                 else:
                     answer = "Сейчас нет подходящего заказа."
-            elif any(term in normalized for term in ("ставь", "поставь", "предложи", "моя цена")) and match:
-                bid = float(match.group(1).replace(",", "."))
-                if best:
-                    order_id = str(best["id"])
+            elif any(term in normalized for term in ("ставь", "поставь", "предложи", "моя цена")) and number is not None:
+                bid = number
+                if best or top_order:
+                    target = best or top_order
+                    order_id = str(target["id"])
                     answer = f"Понял. Ставка {int(bid)} рублей для заказа {order_id} записана в симуляции."
                     intent = "bid"
                 else:
                     answer = "Сейчас нет подходящего заказа для ставки."
             elif any(term in normalized for term in ("пропусти", "пропустить", "не брать", "откажись", "отклонить")):
-                if best:
-                    order_id = str(best["id"])
+                if best or top_order:
+                    target = best or top_order
+                    order_id = str(target["id"])
                     self.recommended_orders.add(order_id)
                     answer = "Понял. Заказ пропущен."
                     intent = "skip"
                 else:
                     answer = "Сейчас нет выбранного заказа."
             elif any(term in normalized for term in ("бери", "берём", "берем", "принять", "возьми", "согласен", "принимаю", "давай его")):
-                if best:
-                    order_id = str(best["id"])
+                if best or top_order:
+                    target = best or top_order
+                    order_id = str(target["id"])
                     answer = f"Понял. Заказ {order_id} принят в симуляции."
                     intent = "accept"
                 else:
