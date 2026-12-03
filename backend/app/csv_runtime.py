@@ -1,10 +1,25 @@
 from pathlib import Path
+import codecs
 import os
 
 import pandas as pd
 
 
 BASE_DIR = Path(__file__).resolve().parent
+
+
+def detect_csv_encoding(path, encodings=("utf-8", "utf-8-sig", "cp1251"), chunk_size=1024 * 1024):
+    for encoding in encodings:
+        decoder = codecs.getincrementaldecoder(encoding)()
+        try:
+            with Path(path).open("rb") as source:
+                while chunk := source.read(chunk_size):
+                    decoder.decode(chunk, final=False)
+                decoder.decode(b"", final=True)
+            return encoding
+        except UnicodeDecodeError:
+            continue
+    raise ValueError(f"Не удалось определить кодировку файла {Path(path).name}")
 
 
 def get_data_dir():
@@ -29,21 +44,14 @@ def load_csv(filename, required_columns=(), optional=False, usecols=None, nrows=
             return pd.DataFrame()
         raise FileNotFoundError(f"Файл данных не найден: {get_data_dir() / filename}")
 
-    errors = []
-    for encoding in ("utf-8", "utf-8-sig", "cp1251"):
-        try:
-            frame = pd.read_csv(
-                path,
-                encoding=encoding,
-                low_memory=False,
-                usecols=usecols,
-                nrows=nrows
-            )
-            break
-        except UnicodeDecodeError as error:
-            errors.append(str(error))
-    else:
-        raise ValueError(f"Не удалось определить кодировку файла {filename}")
+    encoding = detect_csv_encoding(path)
+    frame = pd.read_csv(
+        path,
+        encoding=encoding,
+        low_memory=False,
+        usecols=usecols,
+        nrows=nrows
+    )
 
     missing = sorted(set(required_columns) - set(frame.columns))
     if missing:
@@ -60,18 +68,11 @@ def load_csv_chunks(filename, chunksize=100_000, usecols=None):
     path = find_csv(filename)
     if path is None:
         return
-    last_error = None
-    for encoding in ("utf-8", "utf-8-sig", "cp1251"):
-        try:
-            yield from pd.read_csv(
-                path,
-                encoding=encoding,
-                low_memory=False,
-                usecols=usecols,
-                chunksize=chunksize
-            )
-            return
-        except UnicodeDecodeError as error:
-            last_error = error
-    if last_error:
-        raise ValueError(f"Не удалось прочитать файл {filename}") from last_error
+    encoding = detect_csv_encoding(path)
+    yield from pd.read_csv(
+        path,
+        encoding=encoding,
+        low_memory=False,
+        usecols=usecols,
+        chunksize=chunksize
+    )
