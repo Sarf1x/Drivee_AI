@@ -5,6 +5,7 @@
   let currentState = null;
   let loadedShift = null;
   let acceptedOrders = new Set();
+  let revealedOrders = new Set();
 
   async function request(path, options = {}) {
     const response = await fetch(`${API_BASE}${path}`, {
@@ -65,6 +66,7 @@
 
     async loadShift(shiftId) {
       acceptedOrders.clear();
+      revealedOrders.clear();
       const result = await request("/api/simulator/load", {
         method: "POST",
         body: JSON.stringify({shift_id: String(shiftId)})
@@ -115,7 +117,7 @@
         driverZone: state.driverZone,
         radiusM: state.radiusM,
         orders: state.orders
-          .filter(order => !acceptedOrders.has(String(order.id)) && !order.filtered)
+          .filter(order => !acceptedOrders.has(String(order.id)) && (!order.filtered || revealedOrders.has(String(order.id))))
           .map(mapOrder),
         recommendation: recommendations.best,
         finished: Boolean(state.finished),
@@ -137,38 +139,42 @@
       const state = await request("/api/simulator/state").then(result => result.state);
       currentState = state;
       const notification = state.notification;
-      if (!notification || acceptedOrders.has(String(notification.id))) {
-        return {notification: null, hidden: [], ttlSeconds: 0};
-      }
       const recommendations = await request("/api/simulator/recommendations");
-      const scored = (recommendations.orders || []).find(item => String(item.id) === String(notification.id));
-      if (!scored || !scored.recommend) return {notification: null, hidden: [], ttlSeconds: 0};
+      const scored = notification
+        ? (recommendations.orders || []).find(item => String(item.id) === String(notification.id))
+        : null;
+      const activeNotification = notification
+        && !acceptedOrders.has(String(notification.id))
+        && scored?.recommend
+        ? notification
+        : null;
       return {
-        notification: {
-          orderId: notification.id,
-          id: notification.id,
-          sentAt: notification.sentAt,
-          price: notification.passengerPrice,
-          pickupM: notification.pickupM,
-          fromZone: notification.fromZone,
-          toZone: notification.toZone,
-          tripDistanceM: notification.tripDistanceM,
-          tripDurationS: notification.tripDurationS,
-          driverZone: notification.driverZone,
+        notification: activeNotification ? {
+          orderId: activeNotification.id,
+          id: activeNotification.id,
+          sentAt: activeNotification.sentAt,
+          price: activeNotification.passengerPrice,
+          pickupM: activeNotification.pickupM,
+          fromZone: activeNotification.fromZone,
+          toZone: activeNotification.toZone,
+          tripDistanceM: activeNotification.tripDistanceM,
+          tripDurationS: activeNotification.tripDurationS,
+          driverZone: activeNotification.driverZone,
           profitable: null,
           score: scored.score,
           recommendation: true
-        },
+        } : null,
         hidden: (state.orders || [])
-          .filter(item => String(item.id) !== String(notification.id))
+          .filter(item => !acceptedOrders.has(String(item.id)) && (!activeNotification || String(item.id) !== String(activeNotification.id)))
           .map(item => ({
             id: String(item.id),
             price: nullableNumber(item.passengerPrice),
             pickupM: nullableNumber(item.pickupM),
+            filtered: Boolean(item.filtered),
             canEvaluate: [item.passengerPrice, item.pickupM, item.tripDistanceM, item.tripDurationS].every(value => value !== null && value !== undefined)
           })),
         radiusM: state.radiusM,
-        ttlSeconds: notification.ttlSeconds
+        ttlSeconds: activeNotification ? activeNotification.ttlSeconds : 0
       };
     },
 
@@ -220,8 +226,14 @@
       });
     },
 
+    async showOrder(orderId) {
+      revealedOrders.add(String(orderId));
+      return {ok: true, orderId: String(orderId)};
+    },
+
     async resetFeed() {
       acceptedOrders.clear();
+      revealedOrders.clear();
       currentState = null;
       loadedShift = null;
       return {ok: true};
