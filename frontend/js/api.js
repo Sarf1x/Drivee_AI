@@ -33,7 +33,7 @@
       tripDistanceM: nullableNumber(order.tripDistanceM),
       tripDurationS: nullableNumber(order.tripDurationS),
       pickupM: nullableNumber(order.pickupM),
-      payment: "Предложение",
+      payment: "Взять",
       filtered: Boolean(order.filtered)
     };
   }
