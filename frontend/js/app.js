@@ -805,19 +805,13 @@
     await loadFeed();
     if (state.currentRoute === "smart") navigate("orders");
     showToast(result.text || "Ограничения сброшены");
-    if (result.text && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(result.text);
-      utterance.lang = "ru-RU";
-      utterance.onstart = () => window.DriveeAPI.logAssistantEvent(
-        "info", result.text, null, new Date().toISOString()
-      ).catch(() => {});
-      window.speechSynthesis.speak(utterance);
-    } else {
-      window.DriveeAPI.logAssistantEvent("info", result.text || "Ограничения сброшены", null, new Date().toISOString()).catch(() => {});
-    }
+    window.DriveeAPI.logAssistantEvent(
+      "info",
+      result.text || "Ограничения сброшены",
+      null,
+      new Date().toISOString()
+    ).catch(() => {});
   }
-
 
 
   function renderShiftNumbers() {
@@ -1003,7 +997,18 @@
     if (!entry || entry.element.hidden) return;
 
     entry.element.classList.remove("is-open");
-    if (name === "voice") resetVoice();
+    if (name === "voice") {
+      const recognition = state.recognition;
+      state.recognition = null;
+      if (recognition) {
+        try {
+          recognition.stop();
+        } catch (error) {
+          state.recognition = null;
+        }
+      }
+      resetVoice();
+    }
 
     window.clearTimeout(entry.hideTimer);
     entry.hideTimer = window.setTimeout(() => {
@@ -1062,8 +1067,10 @@
     if (!els.voiceSheet) return;
 
     if (state.recognition) {
+      const recognition = state.recognition;
+      state.recognition = null;
       try {
-        state.recognition.stop();
+        recognition.stop();
       } catch (error) {
         state.recognition = null;
       }
@@ -1108,7 +1115,7 @@
       return;
     }
 
-    els.voiceSheet.classList.remove("is-listening");
+    els.voiceSheet.classList.remove("is-listening", "is-processing");
     els.voiceSheet.classList.add("has-result");
     els.voiceTitle.textContent = "Готово";
     els.voiceSub.textContent = "Ответ сформирован.";
@@ -1439,15 +1446,13 @@
         const spokenAt = new Date().toISOString();
         const result = await window.DriveeAPI.askAssistant(`ставь ${bid}`, spokenAt);
         showToast(result.text || "Ставка обработана");
-        if (result.text && "speechSynthesis" in window) {
-          window.speechSynthesis.cancel();
-          const utterance = new SpeechSynthesisUtterance(result.text);
-          utterance.lang = "ru-RU";
-          utterance.onstart = () => window.DriveeAPI.logAssistantEvent(
-            "info", result.text, result.orderId || notification?.orderId, new Date().toISOString(), bid
-          ).catch(() => {});
-          window.speechSynthesis.speak(utterance);
-        }
+        window.DriveeAPI.logAssistantEvent(
+          "info",
+          result.text || "Ставка обработана",
+          result.orderId || notification?.orderId,
+          new Date().toISOString(),
+          bid
+        ).catch(() => {});
       });
     }
 
