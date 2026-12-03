@@ -1186,6 +1186,7 @@
 
   async function loadAvailableShifts() {
     if (!els.shiftSelect) return;
+    if (els.startShift) els.startShift.disabled = true;
     try {
       const diagnostics = await window.DriveeAPI.diagnostics();
       if (els.csvDiagnostics) {
