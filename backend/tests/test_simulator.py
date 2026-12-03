@@ -67,6 +67,8 @@ def test_load_shift_from_reduced_csv_without_outcome_columns(tmp_path):
     state = simulator.load_shift("10")
     assert state["shiftId"] == "10"
     assert [order["id"] for order in state["orders"]] == ["100", "101"]
+    assert state["notification"] is None
+    state = simulator.advance(2)
     assert state["notification"]["id"] == "100"
 
 
