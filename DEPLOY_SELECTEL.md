@@ -108,7 +108,6 @@ nano .env
 Укажите свой домен и email:
 ```dotenv
 DOMAIN=drivee.example.ru
-ACME_EMAIL=admin@example.ru
 DRIVE_DATA_PATH=/srv/drivee/data
 DRIVEE_AI_RATE_LIMIT=12
 ```
@@ -133,21 +132,41 @@ curl -fsS http://127.0.0.1:8000/api/simulator/diagnostics
 
 Затем откройте https://ВАШ-ДОМЕН/. Не используйте IP-адрес как публичный URL: автоматический сертификат Caddy рассчитан на домен.
 
-## 8. Обновить приложение
+## 8. Автоматический деплой из GitHub
+
+В репозитории добавлен workflow `.github/workflows/deploy-selectel.yml`. Он развёртывает только `main` (или запускается вручную через GitHub Actions) и использует SSH с закреплённым host key.
+
+Подготовьте на VPS отдельного пользователя для деплоя (например, `deploy`), добавьте его в группу `docker`, создайте каталог `/opt/Drivee_AI`, клонируйте туда репозиторий и настройте для него доступ на чтение. Не используйте root для SSH-деплоя без необходимости.
+
+В GitHub откройте **Settings → Secrets and variables → Actions → New repository secret** и добавьте:
+
+| Secret | Значение |
+|---|---|
+| `VPS_HOST` | публичный IPv4 или DNS-имя сервера |
+| `VPS_USER` | пользователь SSH, например `deploy` |
+| `VPS_SSH_KEY` | приватная часть отдельного SSH-ключа деплоя |
+| `VPS_KNOWN_HOSTS` | проверенная строка host key сервера |
+
+Получить host key можно командой `ssh-keyscan -H <IP_СЕРВЕРА>`. Сверьте fingerprint с панелью VPS или другим доверенным каналом до сохранения результата в GitHub Secret. Не отключайте `StrictHostKeyChecking`.
+
+До запуска workflow на сервере должны существовать:
+- `/opt/Drivee_AI/.env` — домен и параметры Compose;
+- `/opt/Drivee_AI/backend/.env` — секреты Yandex AI;
+- `/srv/drivee/data` — CSV и постоянный кэш.
+
+Убедитесь, что SSH-пользователь может выполнять `docker compose` и обновлять репозиторий. После добавления secrets workflow запустится при push в `main`; для первого запуска используйте **Actions → Deploy Drivee AI to Selectel VPS → Run workflow** после слияния workflow в `main`.
+
+Workflow проверяет `/health` после пересборки. При ошибке проверьте логи job в GitHub Actions и `docker compose logs --tail=100 app` на сервере.
+
+## 9. Ручное обновление приложения
 
 ```bash
-git pull
-docker compose up -d --build
+cd /opt/Drivee_AI
+git fetch origin
+git checkout main
+git pull --ff-only
+docker compose up -d --build --remove-orphans
 docker compose ps
 ```
 
-Перед обновлением сохраните копию каталога /srv/drivee/data и файлов .env.
-
-## Ограничения и проверка перед публичным показом
-
-- VPS не создаётся автоматически этим репозиторием: заказ сервера, домен, DNS и загрузку CSV выполняет владелец аккаунта.
-- Не отправляйте API-ключи в чат и не коммитьте .env.
-- Веб-приложение использует память процесса для активной смены и логов. Перезапуск контейнера сбросит состояние активной симуляции; постоянное хранение итогов смены требует отдельной реализации.
-- Для быстрого открытия всех смен после загрузки CSV выполните один раз до запуска приложения: `docker compose run --rm -e PYTHONPATH=/app/backend app python -m app.prepare_cache` (если используете контейнер) либо `PYTHONPATH=backend python -m app.prepare_cache` (на хосте). Команда одним проходом индексирует большой `feed_snapshots.csv` и сохраняет кэш в постоянный каталог данных. При изменении исходного CSV индекс нужно построить заново. Без предварительной индексации первая загрузка конкретной смены всё ещё может читать большой файл; последующие загрузки используют кэш.
-- До публичного запуска проверьте авторизацию/ограничение доступа к интерфейсу. Ограничение частоты Yandex AI — не полноценная пользовательская авторизация.
-- Проверьте /health, диагностику CSV, загрузку смены, ленту заказов, завершение поездки, доходы и свободный запрос к Yandex AI после развёртывания.
+Перед обновлением сохраните копию каталога `/srv/drivee/data` и файлов `.env`.
