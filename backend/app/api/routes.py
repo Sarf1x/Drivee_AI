@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from app.ai_client import ai_status, ask_ai
+from app.ai_client import ai_status, ask_ai, interpret_driver_command
 from app.analytics import engine
 from app.dataset_loader import DatasetLoader
 from app.simulator import ShiftSimulator
@@ -285,6 +285,33 @@ def simulator_advance(request: AdvanceRequest):
         raise HTTPException(status_code=400, detail=str(error))
 
 
+
+def _canonical_driver_command(parsed: dict | None) -> str | None:
+    if not parsed:
+        return None
+    intent = parsed.get("intent")
+    value = parsed.get("value")
+    amount = format(float(value), "g") if value is not None else None
+    if intent == "accept":
+        return f"бери за {amount}" if amount else "бери"
+    if intent == "skip":
+        return "пропусти"
+    if intent == "bid" and amount:
+        return f"ставь {amount}"
+    if intent == "min_price" and amount:
+        return f"только от {amount} рублей"
+    if intent == "max_pickup" and amount:
+        unit = parsed.get("unit") or "km"
+        return f"подача не более {amount} {'метров' if unit == 'm' else 'км'}"
+    if intent == "exclude_region":
+        return "в область не беру"
+    if intent == "exclude_zone" and amount:
+        return f"не в зону {amount}"
+    if intent == "reset_filters":
+        return "сбрось фильтры"
+    return None
+
+
 @router.post("/simulator/command")
 def simulator_command(payload: CommandRequest, http_request: Request):
     try:
@@ -293,8 +320,20 @@ def simulator_command(payload: CommandRequest, http_request: Request):
         if result.pop("needs_ai", False):
             _check_ai_rate_limit(http_request)
             try:
-                result["text"] = ask_ai(_build_driver_ai_input(payload.text))
-                result["aiPowered"] = True
+                parsed = interpret_driver_command(payload.text)
+                canonical = _canonical_driver_command(parsed)
+                if canonical:
+                    action = simulator.command(canonical, payload.real_ts, record_event=False)
+                    if action.get("intent") != "info":
+                        result.update(action)
+                        result.pop("needs_ai", None)
+                        result["aiPowered"] = True
+                    else:
+                        result["text"] = ask_ai(_build_driver_ai_input(payload.text))
+                        result["aiPowered"] = True
+                else:
+                    result["text"] = ask_ai(_build_driver_ai_input(payload.text))
+                    result["aiPowered"] = True
             except RuntimeError:
                 result["text"] = (
                     fallback_text
