@@ -732,8 +732,8 @@
 
     els.summaryEarnings.textContent = today.earnings == null ? "—" : formatInteger(today.earnings);
     els.summaryRides.textContent = today.rides == null ? "—" : String(today.rides);
-    els.summaryWork.textContent = formatHoursMinutes(today.workMinutes);
-    els.summaryIdle.textContent = formatHoursMinutes(today.idleMinutes);
+    els.summaryWork.textContent = today.workMinutes == null ? "—" : formatHoursMinutes(today.workMinutes);
+    els.summaryIdle.textContent = today.idleMinutes == null ? "—" : formatHoursMinutes(today.idleMinutes);
     els.summaryAdvice.textContent = today.advice;
   }
 
@@ -745,10 +745,10 @@
       const minutes = Math.max(0, Math.round((end - start) / 60000));
 
       state.today = {
-        earnings: Number(shift.earnings) || 0,
-        rides: Number(shift.rides) || 0,
-        workMinutes: minutes,
-        idleMinutes: Number(shift.idleMinutes) || 0,
+        earnings: shift.earnings == null ? null : Number(shift.earnings),
+        rides: shift.rides == null ? null : Number(shift.rides),
+        workMinutes: Number.isFinite(minutes) ? minutes : null,
+        idleMinutes: shift.idleMinutes == null ? null : Number(shift.idleMinutes),
         advice:
           shift.aiAdvice ||
           "Здесь появится персональный совет от ИИ после подключения бэкенда.",
