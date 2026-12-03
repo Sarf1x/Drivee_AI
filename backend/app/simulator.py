@@ -207,7 +207,7 @@ class ShiftSimulator:
                 "preferences": self.preferences.copy()
             }
 
-    def recommendations(self) -> dict[str, Any]:
+    def recommendations(self, record_events: bool = True) -> dict[str, Any]:
         with self.lock:
             current = self.state()
             ranked = []
@@ -244,12 +244,14 @@ class ShiftSimulator:
                 if order_id not in self.announced_orders:
                     self.announced_orders.add(order_id)
                     newly_announced.append(best)
-                    phrase = f"Заказ {int(best['passengerPrice'])} рублей. Подача {round(best['pickupM'] / 1000, 1)} километра."
-                    self._append(current["clock"], "assistant", order_id, "announce", "", phrase, datetime.now().isoformat(timespec="milliseconds"))
+                    if record_events:
+                        phrase = f"Заказ {int(best['passengerPrice'])} рублей. Подача {round(best['pickupM'] / 1000, 1)} километра."
+                        self._append(current["clock"], "assistant", order_id, "announce", "", phrase, datetime.now().isoformat(timespec="milliseconds"))
                 if order_id not in self.recommended_orders:
                     self.recommended_orders.add(order_id)
-                    phrase = f"Рекомендую этот заказ. Оценка {best['score']}."
-                    self._append(current["clock"], "assistant", order_id, "recommend", "", phrase, datetime.now().isoformat(timespec="milliseconds"))
+                    if record_events:
+                        phrase = f"Рекомендую этот заказ. Оценка {best['score']}."
+                        self._append(current["clock"], "assistant", order_id, "recommend", "", phrase, datetime.now().isoformat(timespec="milliseconds"))
             return {"orders": ranked, "best": best, "newAnnouncements": newly_announced}
 
     def record_event(self, action: str, text: str, order_id: str | None = None, bid: float | None = None, real_ts: str | None = None):
@@ -281,7 +283,7 @@ class ShiftSimulator:
         order_id = None
         with self.lock:
             current = self.state()
-            ranked = self.recommendations()["orders"]
+            ranked = self.recommendations(record_events=False)["orders"]
             best = next((item for item in ranked if item.get("recommend")), None)
             if any(term in normalized for term in ("только от", "минимум", "не меньше")) and match:
                 self.preferences["min_price"] = float(match.group(1).replace(",", "."))
