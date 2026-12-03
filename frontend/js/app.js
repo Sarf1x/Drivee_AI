@@ -538,7 +538,7 @@
     if (!completed) return;
 
     const amount = Number(completed.price);
-    if (!completed.id || !Number.isFinite(amount) || amount < 0) {
+    if (!completed.id || completed.price == null || !Number.isFinite(amount) || amount < 0) {
       showToast("Не удалось определить заказ или сумму поездки");
       return;
     }
