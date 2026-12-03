@@ -229,3 +229,13 @@ def test_numeric_ids_match_when_csv_contains_blank_ids(tmp_path):
     simulator = ShiftSimulator(data_dir=tmp_path)
     state = simulator.load_shift("10")
     assert [order["id"] for order in state["orders"]] == ["100", "101"]
+
+
+def test_combined_voice_filter_applies_price_and_pickup_limits(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+    result = simulator.command("только от 300 рублей и не дальше 3 км")
+    assert result["intent"] == "filter"
+    assert result["preferences"]["min_price"] == 300
+    assert result["preferences"]["max_pickup_km"] == 3
