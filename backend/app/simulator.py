@@ -190,8 +190,10 @@ class ShiftSimulator:
             feed = self.frames["feed"]
             available = feed[feed["ts"] <= pd.Timestamp(self.clock)]
             snapshot = available.iloc[-1] if not available.empty else feed.iloc[0]
-            ids = [x for x in str(snapshot.get("order_ids") or "").split(";") if x and x.lower() != "nan"]
-            pickups = str(snapshot.get("pickup_m") or "").split(";")
+            raw_ids = snapshot.get("order_ids")
+            raw_pickups = snapshot.get("pickup_m")
+            ids = [] if pd.isna(raw_ids) else [x for x in str(raw_ids).split(";") if x and x.lower() != "nan"]
+            pickups = [] if pd.isna(raw_pickups) else str(raw_pickups).split(";")
             orders = []
             for index, order_id in enumerate(ids):
                 item = self._payload(order_id, pickups[index] if index < len(pickups) else None)
