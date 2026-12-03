@@ -593,3 +593,20 @@ def test_exported_log_protects_spreadsheet_formula_cells(tmp_path):
     simulator = ShiftSimulator(data_dir=tmp_path)
     simulator.record_event("info", "=HYPERLINK(\"https://example.com\",\"click\")")
     assert "'=HYPERLINK" in simulator.export_logs()
+
+
+
+def test_load_shift_reuses_persistent_csv_cache(tmp_path, monkeypatch):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    first = simulator.load_shift("10")
+    assert (tmp_path / ".drivee_cache").is_dir()
+
+    def unexpected_scan(*args, **kwargs):
+        pytest.fail("Повторная загрузка не должна перечитывать исходные CSV чанками")
+
+    monkeypatch.setattr(simulator, "_chunks", unexpected_scan)
+    second = simulator.load_shift("10")
+
+    assert second["shiftId"] == first["shiftId"]
+    assert [order["id"] for order in second["orders"]] == ["100", "101"]
