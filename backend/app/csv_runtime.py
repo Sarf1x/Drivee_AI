@@ -17,18 +17,61 @@ def get_data_dir():
     return BASE_DIR
 
 
-def load_csv(filename, required_columns):
+def find_csv(filename):
     path = get_data_dir() / filename
-    if not path.is_file():
-        raise FileNotFoundError(f"Файл данных не найден: {path}")
+    return path if path.is_file() else None
 
-    frame = pd.read_csv(path, low_memory=False)
+
+def load_csv(filename, required_columns=(), optional=False, usecols=None, nrows=None):
+    path = find_csv(filename)
+    if path is None:
+        if optional:
+            return pd.DataFrame()
+        raise FileNotFoundError(f"Файл данных не найден: {get_data_dir() / filename}")
+
+    errors = []
+    for encoding in ("utf-8", "utf-8-sig", "cp1251"):
+        try:
+            frame = pd.read_csv(
+                path,
+                encoding=encoding,
+                low_memory=False,
+                usecols=usecols,
+                nrows=nrows
+            )
+            break
+        except UnicodeDecodeError as error:
+            errors.append(str(error))
+    else:
+        raise ValueError(f"Не удалось определить кодировку файла {filename}")
+
     missing = sorted(set(required_columns) - set(frame.columns))
     if missing:
+        if optional:
+            return pd.DataFrame()
         raise ValueError(
             f"В файле {filename} отсутствуют обязательные столбцы: {', '.join(missing)}"
         )
-    if frame.empty:
-        raise ValueError(f"Файл данных пуст: {filename}")
 
     return frame
+
+
+def load_csv_chunks(filename, chunksize=100_000, usecols=None):
+    path = find_csv(filename)
+    if path is None:
+        return
+    last_error = None
+    for encoding in ("utf-8", "utf-8-sig", "cp1251"):
+        try:
+            yield from pd.read_csv(
+                path,
+                encoding=encoding,
+                low_memory=False,
+                usecols=usecols,
+                chunksize=chunksize
+            )
+            return
+        except UnicodeDecodeError as error:
+            last_error = error
+    if last_error:
+        raise ValueError(f"Не удалось прочитать файл {filename}") from last_error
