@@ -233,17 +233,17 @@ class ShiftSimulator:
             ranked.sort(key=lambda item: item["score"], reverse=True)
             best = next((item for item in ranked if item["level"] == "high" and not item["filtered"]), None)
             newly_announced = []
-            for order in ranked:
-                order_id = str(order["id"])
+            if best:
+                order_id = str(best["id"])
                 if order_id not in self.announced_orders:
                     self.announced_orders.add(order_id)
-                    newly_announced.append(order)
-                    phrase = f"Заказ {order_id}: {int(order['passengerPrice'])} рублей, подача {round(order['pickupM'] / 1000, 1)} километра."
+                    newly_announced.append(best)
+                    phrase = f"Подходящий заказ: {int(best['passengerPrice'])} рублей, подача {round(best['pickupM'] / 1000, 1)} километра."
                     self._append(current["clock"], "assistant", order_id, "announce", "", phrase, datetime.now().isoformat(timespec="milliseconds"))
-            if best and best["id"] not in self.recommended_orders:
-                self.recommended_orders.add(best["id"])
-                phrase = f"Рекомендую заказ {best['id']}, оценка {best['score']}."
-                self._append(current["clock"], "assistant", best["id"], "recommend", "", phrase, datetime.now().isoformat(timespec="milliseconds"))
+                if order_id not in self.recommended_orders:
+                    self.recommended_orders.add(order_id)
+                    phrase = f"Рекомендую заказ за {int(best['passengerPrice'])} рублей."
+                    self._append(current["clock"], "assistant", order_id, "recommend", "", phrase, datetime.now().isoformat(timespec="milliseconds"))
             return {"orders": ranked, "best": best, "newAnnouncements": newly_announced}
 
     def record_event(self, action: str, text: str, order_id: str | None = None, bid: float | None = None, real_ts: str | None = None):
