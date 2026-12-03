@@ -65,6 +65,8 @@ class ShiftSimulator:
         self.logs: list[dict[str, Any]] = []
         self.announced_orders: set[str] = set()
         self.recommended_orders: set[str] = set()
+        self._available_shifts_cache_key: tuple[int, int] | None = None
+        self._available_shifts_cache: list[dict[str, Any]] | None = None
 
     @staticmethod
     def _normalize_id(value: Any) -> str:
@@ -80,9 +82,15 @@ class ShiftSimulator:
         return text
 
     @staticmethod
-    def _chunks(path: Path, chunksize: int = 100_000):
+    def _chunks(path: Path, chunksize: int = 100_000, usecols: list[str] | None = None):
         encoding = detect_csv_encoding(path)
-        yield from pd.read_csv(path, encoding=encoding, low_memory=False, chunksize=chunksize)
+        yield from pd.read_csv(
+            path,
+            encoding=encoding,
+            low_memory=False,
+            chunksize=chunksize,
+            usecols=usecols
+        )
 
     def _path(self, name: str) -> Path:
         path = self.data_dir / name
@@ -178,13 +186,18 @@ class ShiftSimulator:
 
     def available_shifts(self) -> list[dict[str, Any]]:
         path = self._path("feed_snapshots.csv")
+        stat = path.stat()
+        cache_key = (stat.st_size, stat.st_mtime_ns)
+        if self._available_shifts_cache_key == cache_key and self._available_shifts_cache is not None:
+            return [item.copy() for item in self._available_shifts_cache]
+
         required = {"shift_id", "driver_id", "ts"}
         totals: dict[tuple[str, str], dict[str, Any]] = {}
-        for chunk in self._chunks(path):
+        for chunk in self._chunks(path, usecols=["shift_id", "driver_id", "ts"]):
             self._validate_columns(chunk, path.name, required)
-            frame = chunk[["shift_id", "driver_id", "ts"]].copy()
+            frame = chunk.dropna(subset=["ts", "shift_id", "driver_id"]).copy()
             frame["ts"] = pd.to_datetime(frame["ts"], errors="coerce")
-            frame = frame.dropna(subset=["ts", "shift_id", "driver_id"])
+            frame = frame.dropna(subset=["ts"])
             frame["_shift"] = frame["shift_id"].map(self._normalize_id)
             frame["_driver"] = frame["driver_id"].map(self._normalize_id)
             frame = frame[(frame["_shift"] != "") & (frame["_driver"] != "")]
@@ -205,7 +218,10 @@ class ShiftSimulator:
             "end": values["end"].strftime("%Y-%m-%d %H:%M:%S"),
             "snapshots": values["snapshots"]
         } for (shift_id, driver_id), values in totals.items()]
-        return sorted(result, key=lambda item: (item["start"], item["shift_id"], item["driver_id"]))
+        result = sorted(result, key=lambda item: (item["start"], item["shift_id"], item["driver_id"]))
+        self._available_shifts_cache_key = cache_key
+        self._available_shifts_cache = [item.copy() for item in result]
+        return result
 
     def load_shift(self, shift_id: str, start_ts: str | None = None) -> dict[str, Any]:
         with self.lock:
