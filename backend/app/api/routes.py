@@ -248,7 +248,9 @@ def simulator_trip_complete(request: TripCompleteRequest):
             request.order_id, request.amount, request.real_ts
         )
         return {"status": "success", "summary": summary}
-    except (RuntimeError, ValueError) as error:
+    except RuntimeError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
 
@@ -370,7 +372,9 @@ def simulator_command(payload: CommandRequest, http_request: Request):
                 raise HTTPException(status_code=502, detail="Сервис Yandex AI временно недоступен.") from error
         simulator.log_assistant("info", result.get("text", ""), result.get("orderId"), result.get("bid"))
         return {"status": "success", **result}
-    except (RuntimeError, ValueError) as error:
+    except RuntimeError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
 
