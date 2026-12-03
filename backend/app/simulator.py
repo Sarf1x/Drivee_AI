@@ -26,6 +26,8 @@ class ShiftSimulator:
         self.clock: datetime | None = None
         self.preferences = {"min_price": None, "max_pickup_km": None, "exclude_to_zone": None}
         self.logs: list[dict[str, Any]] = []
+        self.announced_orders: set[str] = set()
+        self.recommended_orders: set[str] = set()
 
     @staticmethod
     def _chunks(path: Path, chunksize: int = 100_000):
@@ -125,6 +127,8 @@ class ShiftSimulator:
             self.clock = feed.iloc[0]["ts"].to_pydatetime()
             self.preferences = {"min_price": None, "max_pickup_km": None, "exclude_to_zone": None}
             self.logs = []
+            self.announced_orders = set()
+            self.recommended_orders = set()
             return self.state()
 
     @staticmethod
@@ -198,6 +202,58 @@ class ShiftSimulator:
                 "preferences": self.preferences.copy()
             }
 
+    def recommendations(self) -> dict[str, Any]:
+        with self.lock:
+            current = self.state()
+            ranked = []
+            for order in current["orders"]:
+                price = order.get("passengerPrice")
+                pickup = order.get("pickupM")
+                distance = order.get("tripDistanceM")
+                duration = order.get("tripDurationS")
+                if None in (price, pickup, distance, duration):
+                    continue
+                total_km = (pickup + distance) / 1000
+                total_minutes = (duration + pickup / 8.33) / 60
+                if total_km <= 0 or total_minutes <= 0:
+                    continue
+                rub_per_km = price / total_km
+                rub_per_hour = price * 60 / total_minutes
+                score = min(100, max(0, 0.65 * rub_per_hour / 30 + 0.35 * rub_per_km / 100))
+                score = round(score, 2)
+                order_id = str(order["id"])
+                recommendation = {
+                    **order,
+                    "estimatedRubPerKm": round(rub_per_km, 2),
+                    "estimatedRubPerHour": round(rub_per_hour, 2),
+                    "score": score,
+                    "level": "high" if score >= 65 else "medium" if score >= 45 else "low"
+                }
+                ranked.append(recommendation)
+            ranked.sort(key=lambda item: item["score"], reverse=True)
+            best = next((item for item in ranked if item["level"] == "high" and not item["filtered"]), None)
+            newly_announced = []
+            for order in ranked:
+                order_id = str(order["id"])
+                if order_id not in self.announced_orders:
+                    self.announced_orders.add(order_id)
+                    newly_announced.append(order)
+                    phrase = f"Заказ {order_id}: {int(order['passengerPrice'])} рублей, подача {round(order['pickupM'] / 1000, 1)} километра."
+                    self._append(current["clock"], "assistant", order_id, "announce", "", phrase, datetime.now().isoformat(timespec="milliseconds"))
+            if best and best["id"] not in self.recommended_orders:
+                self.recommended_orders.add(best["id"])
+                phrase = f"Рекомендую заказ {best['id']}, оценка {best['score']}."
+                self._append(current["clock"], "assistant", best["id"], "recommend", "", phrase, datetime.now().isoformat(timespec="milliseconds"))
+            return {"orders": ranked, "best": best, "newAnnouncements": newly_announced}
+
+    def record_event(self, action: str, text: str, order_id: str | None = None, bid: float | None = None, real_ts: str | None = None):
+        allowed = {"announce", "recommend", "info"}
+        if action not in allowed:
+            raise ValueError("Недопустимый тип события помощника")
+        with self.lock:
+            shift_time = self.clock.strftime("%Y-%m-%d %H:%M:%S") if self.clock else ""
+            self._append(shift_time, "assistant", order_id, action, bid, text, real_ts or datetime.now().isoformat(timespec="milliseconds"))
+
     def advance(self, seconds: int) -> dict[str, Any]:
         if seconds < 0 or seconds > 3600:
             raise ValueError("Шаг времени должен быть от 0 до 3600 секунд")
@@ -242,7 +298,7 @@ class ShiftSimulator:
         now = datetime.now().isoformat(timespec="milliseconds")
         shift_time = self.clock.strftime("%Y-%m-%d %H:%M:%S") if self.clock else ""
         self._append(shift_time, "driver", order_id, "command", bid, text, real_ts or now)
-        self._append(shift_time, "assistant", order_id, action, bid, answer, datetime.now().isoformat(timespec="milliseconds"))
+        self._append(shift_time, "assistant", order_id, "info", bid, answer, datetime.now().isoformat(timespec="milliseconds"))
         return {"intent": action, "text": answer, "preferences": self.preferences.copy(), "latencyMs": round((time.perf_counter() - started) * 1000, 2)}
 
     def log_assistant(self, action: str, text: str, order_id: str | None = None, bid: float | None = None):
