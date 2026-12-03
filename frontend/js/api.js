@@ -112,13 +112,46 @@
       const state = await request("/api/simulator/state").then(result => result.state);
       currentState = state;
       const recommendations = await request("/api/simulator/recommendations");
+      const recommendedIds = new Set(
+        (recommendations.orders || [])
+          .filter(order => order.recommend)
+          .map(order => String(order.id))
+      );
+      const orders = state.orders
+        .filter(order => !acceptedOrders.has(String(order.id)) && (!order.filtered || revealedOrders.has(String(order.id))))
+        .map(mapOrder);
+      const otherOrders = state.orders
+        .filter(order => !acceptedOrders.has(String(order.id)) && !recommendedIds.has(String(order.id)))
+        .map(order => ({
+          id: String(order.id),
+          price: nullableNumber(order.passengerPrice),
+          pickupM: nullableNumber(order.pickupM),
+          filtered: Boolean(order.filtered),
+          canEvaluate: [order.passengerPrice, order.pickupM, order.tripDistanceM, order.tripDurationS].every(value => value !== null && value !== undefined)
+        }));
+      if (state.notification) {
+        const notificationId = String(state.notification.id);
+        const alreadyListed = otherOrders.some(order => order.id === notificationId);
+        if (!alreadyListed && !recommendedIds.has(notificationId) && !acceptedOrders.has(notificationId)) {
+          otherOrders.push({
+            id: notificationId,
+            price: nullableNumber(state.notification.passengerPrice),
+            pickupM: nullableNumber(state.notification.pickupM),
+            filtered: Boolean(state.notification.filtered),
+            canEvaluate: [state.notification.passengerPrice, state.notification.pickupM, state.notification.tripDistanceM, state.notification.tripDurationS].every(value => value !== null && value !== undefined),
+            smartNotification: true
+          });
+        }
+      }
+      if (state.notification && revealedOrders.has(String(state.notification.id)) && !acceptedOrders.has(String(state.notification.id)) && !orders.some(order => order.id === String(state.notification.id))) {
+        orders.push(mapOrder({...state.notification, id: String(state.notification.id)}));
+      }
       return {
         snapshotTs: state.clock,
         driverZone: state.driverZone,
         radiusM: state.radiusM,
-        orders: state.orders
-          .filter(order => !acceptedOrders.has(String(order.id)) && (!order.filtered || revealedOrders.has(String(order.id))))
-          .map(mapOrder),
+        orders,
+        otherOrders,
         recommendation: recommendations.best,
         finished: Boolean(state.finished),
         fatigue: {active: false}
@@ -148,6 +181,10 @@
         && scored?.recommend
         ? notification
         : null;
+      const hiddenCandidates = [...(state.orders || [])];
+      if (notification && !hiddenCandidates.some(item => String(item.id) === String(notification.id))) {
+        hiddenCandidates.push(notification);
+      }
       return {
         notification: activeNotification ? {
           orderId: activeNotification.id,
@@ -164,7 +201,7 @@
           score: scored.score,
           recommendation: true
         } : null,
-        hidden: (state.orders || [])
+        hidden: hiddenCandidates
           .filter(item => !acceptedOrders.has(String(item.id)) && (!activeNotification || String(item.id) !== String(activeNotification.id)))
           .map(item => ({
             id: String(item.id),
