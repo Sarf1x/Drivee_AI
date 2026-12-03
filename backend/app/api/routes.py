@@ -235,6 +235,31 @@ def simulator_recommendations():
         raise HTTPException(status_code=409, detail=str(error))
 
 
+class TripCompleteRequest(BaseModel):
+    order_id: str = Field(min_length=1, max_length=100)
+    amount: float = Field(ge=0, le=1_000_000)
+    real_ts: str | None = Field(default=None, max_length=64)
+
+
+@router.post("/simulator/trip/complete")
+def simulator_trip_complete(request: TripCompleteRequest):
+    try:
+        summary = simulator.record_trip_completion(
+            request.order_id, request.amount, request.real_ts
+        )
+        return {"status": "success", "summary": summary}
+    except (RuntimeError, ValueError) as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@router.get("/simulator/summary")
+def simulator_summary():
+    try:
+        return {"status": "success", **simulator.shift_summary()}
+    except RuntimeError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+
+
 class DriverEventRequest(BaseModel):
     action: str = Field(pattern="^(accept|skip|bid)$")
     text: str = Field(min_length=1, max_length=500)
