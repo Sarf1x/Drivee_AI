@@ -750,6 +750,7 @@
     stopSmartTimer();
     renderSmart();
     showToast("Заказ пропущен");
+    window.DriveeAPI.logAssistantEvent("info", "Заказ пропущен.", notification?.orderId || notification?.id, new Date().toISOString()).catch(() => {});
     els.smartScroll.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -1273,11 +1274,15 @@
           (item) => String(item.id) === String(button.dataset.hiddenShow)
         );
         if (order) {
+          navigate("orders");
           showToast(
-            `Показан заказ · ${formatInteger(order.price)} ₽ · ${formatDistancePlain(
-              order.pickupM
-            )}`
+            `Заказ ${formatInteger(order.price)} ₽ показан в ленте.`
           );
+          window.setTimeout(() => {
+            const card = Array.from(document.querySelectorAll(".order-card"))
+              .find(item => item.dataset.orderId === String(order.id));
+            card?.scrollIntoView({behavior: "smooth", block: "center"});
+          }, 320);
         }
       });
     }
