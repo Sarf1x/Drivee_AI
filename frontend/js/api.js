@@ -52,6 +52,22 @@
   }
 
   window.DriveeAPI = {
+    async listShifts() {
+      const result = await request("/api/simulator/shifts");
+      return result.shifts || [];
+    },
+
+    async loadShift(shiftId) {
+      acceptedOrders.clear();
+      const result = await request("/api/simulator/load", {
+        method: "POST",
+        body: JSON.stringify({shift_id: String(shiftId)})
+      });
+      loadedShift = String(shiftId);
+      currentState = result.state;
+      return currentState;
+    },
+
     async getShift() {
       const state = await ensureShift();
       return {
