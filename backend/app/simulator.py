@@ -97,22 +97,33 @@ class ShiftSimulator:
     def available_shifts(self) -> list[dict[str, Any]]:
         path = self._path("feed_snapshots.csv")
         required = {"shift_id", "driver_id", "ts"}
-        rows = []
+        totals: dict[tuple[str, str], dict[str, Any]] = {}
         for chunk in self._chunks(path):
             self._validate_columns(chunk, path.name, required)
-            rows.append(chunk[["shift_id", "driver_id", "ts"]])
-        frame = pd.concat(rows, ignore_index=True) if rows else pd.DataFrame(columns=list(required))
-        frame["ts"] = pd.to_datetime(frame["ts"], errors="coerce")
-        grouped = frame.dropna(subset=["ts"]).groupby(["shift_id", "driver_id"], dropna=True).agg(
-            start=("ts", "min"), end=("ts", "max"), snapshots=("ts", "size")
-        ).reset_index()
-        return [{
-            "shift_id": ShiftSimulator._normalize_id(row.shift_id),
-            "driver_id": ShiftSimulator._normalize_id(row.driver_id),
-            "start": row.start.strftime("%Y-%m-%d %H:%M:%S"),
-            "end": row.end.strftime("%Y-%m-%d %H:%M:%S"),
-            "snapshots": int(row.snapshots)
-        } for row in grouped.itertuples(index=False)]
+            frame = chunk[["shift_id", "driver_id", "ts"]].copy()
+            frame["ts"] = pd.to_datetime(frame["ts"], errors="coerce")
+            frame = frame.dropna(subset=["ts", "shift_id", "driver_id"])
+            frame["_shift"] = frame["shift_id"].map(self._normalize_id)
+            frame["_driver"] = frame["driver_id"].map(self._normalize_id)
+            frame = frame[(frame["_shift"] != "") & (frame["_driver"] != "")]
+            grouped = frame.groupby(["_shift", "_driver"], sort=False)["ts"].agg(["min", "max", "count"])
+            for (shift_id, driver_id), row in grouped.iterrows():
+                key = (shift_id, driver_id)
+                current = totals.get(key)
+                if current is None:
+                    totals[key] = {"start": row["min"], "end": row["max"], "snapshots": int(row["count"])}
+                else:
+                    current["start"] = min(current["start"], row["min"])
+                    current["end"] = max(current["end"], row["max"])
+                    current["snapshots"] += int(row["count"])
+        result = [{
+            "shift_id": shift_id,
+            "driver_id": driver_id,
+            "start": values["start"].strftime("%Y-%m-%d %H:%M:%S"),
+            "end": values["end"].strftime("%Y-%m-%d %H:%M:%S"),
+            "snapshots": values["snapshots"]
+        } for (shift_id, driver_id), values in totals.items()]
+        return sorted(result, key=lambda item: (item["start"], item["shift_id"], item["driver_id"]))
 
     def load_shift(self, shift_id: str, start_ts: str | None = None) -> dict[str, Any]:
         with self.lock:
