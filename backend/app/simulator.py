@@ -412,11 +412,11 @@ class ShiftSimulator:
 
             min_price = extract_number_after(
                 normalized,
-                ("только от", "заказы от", "минимум", "не меньше", "цена от")
+                ("только от", "заказы от", "минимум", "не меньше", "не ниже", "цена от", "минимальная цена", "минимальная стоимость")
             )
             max_pickup = extract_number_after(
                 normalized,
-                ("не дальше", "не больше", "подача не более", "подача до", "максимум подачи")
+                ("не дальше", "не больше", "не более", "подача не более", "подача до", "подача максимум", "максимум подачи", "дальше")
             )
             filter_changed = False
 
@@ -431,12 +431,12 @@ class ShiftSimulator:
                     is_kilometers = "км" in normalized or "километр" in normalized
                     self.preferences["max_pickup_km"] = max_pickup if is_kilometers else max_pickup / 1000
                     filter_changed = True
-                if any(term in normalized for term in ("в область не беру", "в область не еду", "в область не езжу", "не беру область", "не еду в область", "без области", "за город не беру", "за город не еду", "пригород не беру", "за пределы города не еду")):
+                if any(term in normalized for term in ("в область не беру", "в область не еду", "в область не езжу", "не беру область", "не еду в область", "без области", "за город не беру", "за город не еду", "пригород не беру", "за пределы города не еду", "выезды за город не беру")):
                     self.preferences["exclude_to_zone"] = "other"
                     filter_changed = True
                 zone_number = extract_number_after(
                     normalized,
-                    ("не в зону", "исключи зону", "не еду в зону")
+                    ("не в зону", "исключи зону", "исключить зону", "не еду в зону", "не бери зону", "не брать зону")
                 )
                 if zone_number is not None:
                     self.preferences["exclude_to_zone"] = str(int(zone_number))
@@ -445,9 +445,9 @@ class ShiftSimulator:
             if filter_changed:
                 answer = "Понял. Ограничения обновлены."
                 intent = "filter"
-            elif any(term in normalized for term in ("сколько я заработал", "мой заработок", "доход за смену", "сколько поездок")):
+            elif any(term in normalized for term in ("сколько я заработал", "сколько заработал", "мой заработок", "доход за смену", "сколько поездок")):
                 answer = "В этом фрагменте нет итогов поездок. Точный заработок неизвестен."
-            elif any(term in normalized for term in ("где больше заказов", "где сейчас спрос", "куда сместиться", "куда поехать дальше")):
+            elif any(term in normalized for term in ("где больше заказов", "где сейчас спрос", "куда сместиться", "куда поехать дальше", "где заказов больше", "где высокий спрос", "здесь мало заказов")):
                 driver_zone = current["driverZone"]
                 if driver_zone is None:
                     answer = "Не вижу вашу зону. В ленте сейчас {} заказов.".format(len(current["orders"]))
@@ -469,9 +469,9 @@ class ShiftSimulator:
                         answer += "." 
             elif any(term in normalized for term in ("сколько заказов рядом", "что в ленте", "есть заказы")):
                 answer = f"В ленте {len(current['orders'])} заказов."
-            elif any(term in normalized for term in ("какая зона", "где я", "моя зона")):
+            elif any(term in normalized for term in ("какая зона", "в какой зоне", "где я", "где я нахожусь", "моя зона")):
                 answer = f"Вы в зоне {current['driverZone']}."
-            elif any(term in normalized for term in ("сколько поставить", "какую ставку", "какую цену предложить")):
+            elif any(term in normalized for term in ("сколько поставить", "какую ставку", "какую цену предложить", "за сколько возьмут", "за сколько возьмёшь", "сколько предложить")):
                 if best:
                     price = best.get("passengerPrice")
                     suggested = best.get("recommendedPrice")
@@ -482,7 +482,7 @@ class ShiftSimulator:
                         answer = f"Заказ {int(price)} рублей. Данных о ставках конкурентов нет."
                 else:
                     answer = "Сейчас нет подходящего заказа."
-            elif any(term in normalized for term in ("ставь", "поставь", "предложи", "моя цена")) and number is not None:
+            elif any(term in normalized for term in ("ставь", "поставь", "предложи", "моя цена", "моя ставка", "ставка")) and number is not None:
                 bid = number
                 if best or top_order:
                     target = best or top_order
