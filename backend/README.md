@@ -36,6 +36,11 @@ API будет доступен по адресу `http://127.0.0.1:8000`, до�
 - `POST /api/assistant/message` — текстовый запрос к Yandex AI.
 - `POST /api/assistant/score-order` — Drivee Score.
 - `POST /api/assistant/zone-recommendations` — рекомендации по зонам.
+- `GET /api/simulator/recommendations` — оценка заказов текущего момента.
+- `POST /api/simulator/command` — голосовая команда после распознавания браузером.
+- `POST /api/simulator/event` — событие помощника в журнале.
+- `POST /api/simulator/driver-event` — действие водителя в журнале.
+- `GET /api/simulator/logs` — скачивание CSV-журнала.
 
 ## Тесты
 
