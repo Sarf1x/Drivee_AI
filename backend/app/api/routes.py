@@ -289,17 +289,22 @@ def simulator_advance(request: AdvanceRequest):
 def simulator_command(payload: CommandRequest, http_request: Request):
     try:
         result = simulator.command(payload.text, payload.real_ts)
+        fallback_text = result.get("text", "")
         if result.pop("needs_ai", False):
             _check_ai_rate_limit(http_request)
             try:
                 result["text"] = ask_ai(_build_driver_ai_input(payload.text))
                 result["aiPowered"] = True
             except RuntimeError:
-                result["text"] = "Yandex AI не настроен. Проверьте YANDEX_API_KEY и YANDEX_FOLDER_ID в backend/.env."
+                result["text"] = (
+                    fallback_text
+                    if fallback_text and fallback_text != "Не распознал команду."
+                    else "Yandex AI не настроен. Создайте backend/.env и укажите YANDEX_API_KEY и YANDEX_FOLDER_ID."
+                )
                 result["aiPowered"] = False
             except Exception as error:
                 raise HTTPException(status_code=502, detail="Сервис Yandex AI временно недоступен.") from error
-            simulator.log_assistant("info", result["text"])
+            simulator.log_assistant("info", result["text"], result.get("orderId"), result.get("bid"))
         return {"status": "success", **result}
     except (RuntimeError, ValueError) as error:
         raise HTTPException(status_code=400, detail=str(error))
