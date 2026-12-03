@@ -19,3 +19,8 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements.txt pytest
       - run: PYTHONPATH=. pytest -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --check ../frontend/js/api.js
+      - run: node --check ../frontend/js/app.js
