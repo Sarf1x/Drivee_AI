@@ -10,8 +10,11 @@ BASE_DIR = Path(__file__).resolve().parent
 
 def detect_csv_encoding(path, encodings=("utf-8", "cp1251"), chunk_size=1024 * 1024):
     with Path(path).open("rb") as source:
-        if source.read(3) == codecs.BOM_UTF8:
+        prefix = source.read(4)
+        if prefix.startswith(codecs.BOM_UTF8):
             return "utf-8-sig"
+        if prefix.startswith(codecs.BOM_UTF16_LE) or prefix.startswith(codecs.BOM_UTF16_BE) or prefix.startswith(codecs.BOM_UTF32_LE) or prefix.startswith(codecs.BOM_UTF32_BE):
+            raise ValueError(f"Не удалось определить кодировку файла {Path(path).name}")
     for encoding in encodings:
         decoder = codecs.getincrementaldecoder(encoding)()
         try:
