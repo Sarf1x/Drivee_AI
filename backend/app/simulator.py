@@ -555,7 +555,8 @@ class ShiftSimulator:
             elif any(term in normalized for term in ("сколько заказов рядом", "что в ленте", "есть заказы")):
                 answer = f"В ленте {len(current['orders'])} заказов."
             elif any(term in normalized for term in ("какая зона", "в какой зоне", "где я", "где я нахожусь", "моя зона")):
-                answer = f"Вы в зоне {current['driverZone']}."
+                driver_zone = current["driverZone"]
+                answer = f"Вы в зоне {driver_zone}." if driver_zone is not None else "Не удалось определить вашу текущую зону."
             elif any(term in normalized for term in ("сколько поставить", "какую ставку", "какую цену предложить", "за сколько возьмут", "за сколько возьмёшь", "сколько предложить")):
                 if best:
                     price = best.get("passengerPrice")
