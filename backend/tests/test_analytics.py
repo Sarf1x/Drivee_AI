@@ -36,7 +36,7 @@ def test_aggregate_zone_demand_uses_order_and_driver_counts():
     demand = pd.DataFrame([
         {"zone": 1, "hour": 10, "orders": 30, "drivers_in_feed": 10},
         {"zone": 1, "hour": 10, "orders": 20, "drivers_in_feed": 10},
-        {"zone": 2, "hour": 10, "orders": 20, "drivers_in_feed": 5},
+        {"zone": 2, "hour": 10, "orders": 10, "drivers_in_feed": 10},
         {"zone": 1, "hour": 11, "orders": 50, "drivers_in_feed": 10},
     ])
 
