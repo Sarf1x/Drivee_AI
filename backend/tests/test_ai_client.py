@@ -57,3 +57,45 @@ def test_ask_ai_requires_api_key_and_folder(monkeypatch):
 
     with pytest.raises(RuntimeError, match="YANDEX_API_KEY"):
         ai_client.ask_ai("Тест")
+
+
+class FakeCommandResponses:
+    def __init__(self, output):
+        self.output = output
+        self.kwargs = None
+
+    def create(self, **kwargs):
+        self.kwargs = kwargs
+        return SimpleNamespace(output_text=self.output)
+
+
+class FakeCommandClient:
+    last_instance = None
+    output = ""
+
+    def __init__(self, **kwargs):
+        self.options = kwargs
+        self.responses = FakeCommandResponses(self.output)
+        FakeCommandClient.last_instance = self
+
+
+def test_interpret_driver_command_returns_validated_filter(monkeypatch):
+    FakeCommandClient.output = '{"intent":"min_price","value":350,"unit":null}'
+    monkeypatch.setattr(ai_client, "OpenAI", FakeCommandClient)
+    monkeypatch.setenv("YANDEX_API_KEY", "test-key")
+    monkeypatch.setenv("YANDEX_FOLDER_ID", "folder-test")
+    monkeypatch.delenv("YANDEX_MODEL_URI", raising=False)
+
+    parsed = ai_client.interpret_driver_command("Не предлагай заказы дешевле 350 рублей")
+
+    assert parsed == {"intent": "min_price", "value": 350.0, "unit": None}
+    assert FakeCommandClient.last_instance.responses.kwargs["model"] == "gpt://folder-test/yandexgpt/latest"
+
+
+def test_interpret_driver_command_rejects_invalid_json(monkeypatch):
+    FakeCommandClient.output = "Не могу определить команду."
+    monkeypatch.setattr(ai_client, "OpenAI", FakeCommandClient)
+    monkeypatch.setenv("YANDEX_API_KEY", "test-key")
+    monkeypatch.setenv("YANDEX_FOLDER_ID", "folder-test")
+
+    assert ai_client.interpret_driver_command("Сделай что-нибудь") is None
