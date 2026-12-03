@@ -417,3 +417,20 @@ def test_latest_notification_is_selected_for_current_driver(tmp_path):
     assert state["notification"]["id"] == "101"
     assert state["notification"]["passengerPrice"] == 330
     assert state["notification"]["driverZone"] == 1
+
+
+def test_out_of_city_filter_excludes_destinations_outside_known_zones(tmp_path, monkeypatch):
+    make_data(tmp_path)
+    orders = pd.read_csv(tmp_path / "orders.csv")
+    orders.loc[orders["order_id"] == 101, "to_zone"] = 99
+    orders.to_csv(tmp_path / "orders.csv", index=False)
+    monkeypatch.setattr("app.simulator.engine.stats", pd.DataFrame({"zone": [1, 2, 3]}))
+
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+    result = simulator.command("в область не беру")
+    state = simulator.state()
+    outside_order = next(order for order in state["orders"] if order["id"] == "101")
+
+    assert result["intent"] == "filter"
+    assert outside_order["filtered"] is True
