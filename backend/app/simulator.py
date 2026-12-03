@@ -25,6 +25,7 @@ class ShiftSimulator:
         self.shift_id: str | None = None
         self.driver_id: str | None = None
         self.clock: datetime | None = None
+        self.end_clock: datetime | None = None
         self.preferences = {"min_price": None, "max_pickup_km": None, "exclude_to_zone": None}
         self.logs: list[dict[str, Any]] = []
         self.announced_orders: set[str] = set()
@@ -126,6 +127,7 @@ class ShiftSimulator:
             self.shift_id = str(shift_id)
             self.driver_id = str(feed.iloc[0]["driver_id"])
             self.clock = feed.iloc[0]["ts"].to_pydatetime()
+            self.end_clock = feed.iloc[-1]["ts"].to_pydatetime()
             self.preferences = {"min_price": None, "max_pickup_km": None, "exclude_to_zone": None}
             self.logs = []
             self.announced_orders = set()
@@ -197,6 +199,7 @@ class ShiftSimulator:
                 "shiftId": self.shift_id,
                 "driverId": self.driver_id,
                 "clock": self.clock.strftime("%Y-%m-%d %H:%M:%S"),
+                "finished": self.end_clock is not None and self.clock >= self.end_clock,
                 "driverZone": self._number(snapshot.get("driver_zone")),
                 "radiusM": self._number(snapshot.get("radius_m")),
                 "orders": orders,
@@ -263,7 +266,7 @@ class ShiftSimulator:
         with self.lock:
             if self.clock is None:
                 raise RuntimeError("Сначала загрузите смену")
-            self.clock += timedelta(seconds=seconds)
+            self.clock = min(self.clock + timedelta(seconds=seconds), self.end_clock or self.clock)
             return self.state()
 
     def command(self, text: str, real_ts: str | None = None) -> dict[str, Any]:
