@@ -159,7 +159,7 @@ class ShiftSimulator:
             feed["ts"] = pd.to_datetime(feed["ts"], errors="coerce")
             if not smart.empty:
                 smart["sent_ts"] = pd.to_datetime(smart["sent_ts"], errors="coerce")
-            feed = feed.dropna(subset=["ts"]).sort_values("ts").reset_index(drop=True)
+            feed = feed.dropna(subset=["ts"]).sort_values("ts", kind="stable").reset_index(drop=True)
             if start_ts:
                 requested = pd.to_datetime(start_ts, errors="coerce")
                 if pd.isna(requested):
@@ -169,6 +169,17 @@ class ShiftSimulator:
                     smart = smart[smart["sent_ts"] >= requested].reset_index(drop=True)
             if feed.empty:
                 raise ValueError("Для выбранного времени нет снимков смены")
+            driver_ids = {
+                value for value in feed["driver_id"].map(self._normalize_id).tolist() if value
+            }
+            if len(driver_ids) != 1:
+                raise ValueError("В выбранной смене найдено несколько водителей")
+            selected_driver_id = next(iter(driver_ids))
+            if not smart.empty:
+                if "driver_id" in smart.columns:
+                    smart_driver_ids = smart["driver_id"].map(self._normalize_id)
+                    smart = smart[(smart_driver_ids == "") | (smart_driver_ids == selected_driver_id)]
+                smart = smart.dropna(subset=["sent_ts"]).sort_values("sent_ts", kind="stable").reset_index(drop=True)
             order_ids = set()
             for value in feed["order_ids"].dropna().astype(str):
                 order_ids.update(self._normalize_id(item) for item in value.split(";") if self._normalize_id(item))
@@ -189,7 +200,7 @@ class ShiftSimulator:
             self.orders = {self._normalize_id(row["order_id"]): row for row in orders.to_dict("records") if self._normalize_id(row["order_id"])}
             self.frames = {"feed": feed, "smart": smart}
             self.shift_id = self._normalize_id(shift_id)
-            self.driver_id = self._normalize_id(feed.iloc[0]["driver_id"])
+            self.driver_id = selected_driver_id
             self.start_clock = feed.iloc[0]["ts"].to_pydatetime()
             self.clock = self.start_clock
             self.end_clock = feed.iloc[-1]["ts"].to_pydatetime()
