@@ -154,7 +154,13 @@
           score: scored.score,
           recommendation: true
         },
-        hidden: [],
+        hidden: (recommendations.orders || [])
+          .filter(item => String(item.id) !== String(notification.id))
+          .map(item => ({
+            id: String(item.id),
+            price: nullableNumber(item.passengerPrice),
+            pickupM: nullableNumber(item.pickupM)
+          })),
         radiusM: state.radiusM,
         ttlSeconds: notification.ttlSeconds
       };
