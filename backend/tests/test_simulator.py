@@ -612,3 +612,17 @@ def test_load_shift_reuses_persistent_csv_cache(tmp_path, monkeypatch):
 
     assert second["shiftId"] == first["shiftId"]
     assert [order["id"] for order in second["orders"]] == ["100", "101"]
+
+
+
+def test_replayed_ai_command_does_not_duplicate_driver_log(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+    simulator.command("Фраза, которую локальный парсер не знает")
+    assert len(simulator.logs) == 1
+
+    result = simulator.command("только от 400 рублей", record_event=False)
+
+    assert result["intent"] == "filter"
+    assert len(simulator.logs) == 1
