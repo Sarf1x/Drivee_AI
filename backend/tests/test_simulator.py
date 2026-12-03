@@ -182,3 +182,39 @@ def test_log_actions_follow_case_schema(tmp_path):
     assert all(row["action"] in allowed[row["speaker"]] for row in simulator.logs)
     assert simulator.logs[0]["real_ts"] == "2026-12-01T10:00:01.123"
     assert simulator.export_logs().splitlines()[0] == "ts,speaker,order_id,action,bid,text,real_ts"
+
+
+def test_voice_command_accepts_spoken_numbers_and_region_filter(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+    distance = simulator.command("не дальше трёх километров")
+    assert distance["intent"] == "filter"
+    assert distance["preferences"]["max_pickup_km"] == 3
+    region = simulator.command("в область не беру")
+    assert region["intent"] == "filter"
+    assert region["preferences"]["exclude_to_zone"] == "other"
+    bid = simulator.command("поставь четыреста")
+    assert bid["intent"] == "bid"
+    assert bid["bid"] == 400
+
+
+def test_ten_demo_command_families_are_recognized(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+    cases = [
+        ("бери", "accept"),
+        ("ставь 400", "bid"),
+        ("пропусти", "skip"),
+        ("только от 300 рублей", "filter"),
+        ("не дальше 3 км", "filter"),
+        ("в область не беру", "filter"),
+        ("сбрось фильтры", "filter"),
+        ("где больше заказов?", "info"),
+        ("какая зона?", "info"),
+        ("сколько я заработал?", "info")
+    ]
+    for command, expected in cases:
+        result = simulator.command(command)
+        assert result["intent"] == expected, command
