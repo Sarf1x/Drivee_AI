@@ -1026,7 +1026,24 @@
       const utterance = new SpeechSynthesisUtterance(answer.text);
       utterance.lang = "ru-RU";
       utterance.rate = 1.08;
+      utterance.onstart = () => {
+        window.DriveeAPI.logAssistantEvent(
+          "info",
+          answer.text,
+          answer.orderId || null,
+          new Date().toISOString(),
+          answer.bid
+        ).catch(() => {});
+      };
       window.speechSynthesis.speak(utterance);
+    } else {
+      window.DriveeAPI.logAssistantEvent(
+        "info",
+        answer.text || "Ответ помощника",
+        answer.orderId || null,
+        new Date().toISOString(),
+        answer.bid
+      ).catch(() => {});
     }
   }
 
