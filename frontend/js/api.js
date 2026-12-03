@@ -96,17 +96,29 @@
     },
 
     async getShift() {
-      const state = await ensureShift();
+      await ensureShift();
+      const summary = await request("/api/simulator/summary");
       return {
-        id: state.shiftId,
-        driverId: state.driverId,
-        start: state.startClock,
-        end: state.clock,
-        rides: null,
-        earnings: null,
-        idleMinutes: null,
-        aiAdvice: "Итоги будут рассчитаны по доступным данным смены."
+        id: summary.shiftId,
+        start: summary.start,
+        end: summary.end,
+        rides: summary.rides,
+        earnings: summary.earnings,
+        workMinutes: summary.workMinutes,
+        idleMinutes: summary.idleMinutes,
+        aiAdvice: summary.advice
       };
+    },
+
+    async completeTrip(orderId, amount) {
+      return request("/api/simulator/trip/complete", {
+        method: "POST",
+        body: JSON.stringify({
+          order_id: String(orderId),
+          amount: Number(amount),
+          real_ts: new Date().toISOString()
+        })
+      });
     },
 
     async getRecommendations() {
