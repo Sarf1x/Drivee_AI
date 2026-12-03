@@ -69,3 +69,16 @@ chmod +x start.command
 - Диагностика CSV: `http://127.0.0.1:8000/api/dataset/diagnostics`
 
 Остановить сервер можно сочетанием `Ctrl+C`.
+
+
+## Развёртывание на Selectel
+
+Инструкция для VPS Selectel с Ubuntu, Docker Compose и автоматическим HTTPS через Caddy находится в [DEPLOY_SELECTEL.md](DEPLOY_SELECTEL.md).
+
+Для серверного запуска используются:
+- `Dockerfile` — сборка приложения;
+- `compose.yaml` — приложение и HTTPS reverse proxy;
+- `Caddyfile` — автоматическое получение и продление TLS-сертификата;
+- `.env.deploy.example` — шаблон параметров домена и каталога данных.
+
+CSV размещаются отдельно от репозитория в `/srv/drivee/data`. Секреты Yandex AI задаются в `backend/.env`. Не добавляйте реальные CSV и файлы `.env` в Git.
