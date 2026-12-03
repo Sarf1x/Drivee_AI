@@ -348,14 +348,14 @@ def test_final_case_csv_schema_without_future_result_columns(tmp_path):
     assert simulator.recommendations(record_events=False)["orders"]
 
 
-def test_smart_notification_expires_after_six_simulated_seconds(tmp_path):
+def test_smart_notification_expires_at_six_simulated_seconds(tmp_path):
     make_data(tmp_path)
     simulator = ShiftSimulator(data_dir=tmp_path)
     simulator.load_shift("10")
     simulator.advance(2)
     assert simulator.state()["notification"]["id"] == "100"
-    simulator.advance(6)
-    assert simulator.state()["notification"]["ttlSeconds"] == 0
+    simulator.advance(5)
+    assert simulator.state()["notification"]["ttlSeconds"] == 1
     simulator.advance(1)
     assert simulator.state()["notification"] is None
 
