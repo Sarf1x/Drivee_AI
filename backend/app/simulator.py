@@ -233,7 +233,11 @@ class ShiftSimulator:
         with self.lock:
             current = self.state()
             ranked = []
-            for order in current["orders"]:
+            candidate_orders = list(current["orders"])
+            notification = current.get("notification")
+            if notification and not any(str(order["id"]) == str(notification["id"]) for order in candidate_orders):
+                candidate_orders.append({**notification, "filtered": self._filtered(notification)})
+            for order in candidate_orders:
                 price = order.get("passengerPrice")
                 pickup = order.get("pickupM")
                 distance = order.get("tripDistanceM")
@@ -382,10 +386,8 @@ class ShiftSimulator:
             now = datetime.now().isoformat(timespec="milliseconds")
             shift_time = self.clock.strftime("%Y-%m-%d %H:%M:%S") if self.clock else ""
             self._append(shift_time, "driver", order_id, "command", bid, text, real_ts or now)
-            if intent in {"accept", "skip", "bid"} and order_id:
-                self._append(shift_time, "driver", order_id, "command", bid, answer, now)
-                if intent in {"accept", "skip"}:
-                    self.recommended_orders.add(order_id)
+            if intent in {"accept", "skip"} and order_id:
+                self.recommended_orders.add(order_id)
 
         return {
             "intent": intent,
