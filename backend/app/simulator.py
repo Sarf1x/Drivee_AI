@@ -12,6 +12,7 @@ from typing import Any
 import pandas as pd
 
 from app.csv_runtime import get_data_dir
+from app.analytics import engine
 
 
 class ShiftSimulator:
@@ -213,36 +214,37 @@ class ShiftSimulator:
                 duration = order.get("tripDurationS")
                 if None in (price, pickup, distance, duration):
                     continue
-                total_km = (pickup + distance) / 1000
-                total_minutes = (duration + pickup / 8.33) / 60
-                if total_km <= 0 or total_minutes <= 0:
+                pickup_seconds = pickup / 8.33
+                try:
+                    score = engine.score_order(price, distance, duration, pickup, pickup_seconds)
+                except ValueError:
                     continue
-                rub_per_km = price / total_km
-                rub_per_hour = price * 60 / total_minutes
-                score = min(100, max(0, 0.65 * rub_per_hour / 30 + 0.35 * rub_per_km / 100))
-                score = round(score, 2)
                 order_id = str(order["id"])
+                category = score["category"]
                 recommendation = {
                     **order,
-                    "estimatedRubPerKm": round(rub_per_km, 2),
-                    "estimatedRubPerHour": round(rub_per_hour, 2),
-                    "score": score,
-                    "level": "high" if score >= 65 else "medium" if score >= 45 else "low"
+                    "score": score["drivee_score"],
+                    "category": category,
+                    "estimatedRubPerKm": score["price_per_km"],
+                    "estimatedRubPerMinute": score["price_per_min"],
+                    "totalDistanceKm": score["total_distance_km"],
+                    "totalTimeMinutes": score["total_time_min"],
+                    "recommend": category in {"Хорошая", "Высокая"} and not order["filtered"]
                 }
                 ranked.append(recommendation)
             ranked.sort(key=lambda item: item["score"], reverse=True)
-            best = next((item for item in ranked if item["level"] == "high" and not item["filtered"]), None)
+            best = next((item for item in ranked if item["recommend"]), None)
             newly_announced = []
             if best:
                 order_id = str(best["id"])
                 if order_id not in self.announced_orders:
                     self.announced_orders.add(order_id)
                     newly_announced.append(best)
-                    phrase = f"Подходящий заказ: {int(best['passengerPrice'])} рублей, подача {round(best['pickupM'] / 1000, 1)} километра."
+                    phrase = f"Заказ {int(best['passengerPrice'])} рублей. Подача {round(best['pickupM'] / 1000, 1)} километра."
                     self._append(current["clock"], "assistant", order_id, "announce", "", phrase, datetime.now().isoformat(timespec="milliseconds"))
                 if order_id not in self.recommended_orders:
                     self.recommended_orders.add(order_id)
-                    phrase = f"Рекомендую заказ за {int(best['passengerPrice'])} рублей."
+                    phrase = f"Рекомендую этот заказ. Оценка {best['score']}."
                     self._append(current["clock"], "assistant", order_id, "recommend", "", phrase, datetime.now().isoformat(timespec="milliseconds"))
             return {"orders": ranked, "best": best, "newAnnouncements": newly_announced}
 
