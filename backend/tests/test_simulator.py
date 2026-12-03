@@ -634,6 +634,7 @@ def test_completed_trip_is_included_in_backend_shift_summary(tmp_path):
     simulator = ShiftSimulator(data_dir=tmp_path)
     simulator.load_shift("10")
     simulator.advance(120)
+    simulator.record_driver_event("accept", "Принял заказ", "100")
 
     first = simulator.record_trip_completion("100", 370)
     assert first["rides"] == 1
@@ -665,7 +666,10 @@ def test_trip_completion_rejects_unknown_and_duplicate_orders(tmp_path):
 
     with pytest.raises(ValueError, match="не относится"):
         simulator.record_trip_completion("999", 300)
+    with pytest.raises(ValueError, match="Сначала примите"):
+        simulator.record_trip_completion("100", 300)
 
+    simulator.record_driver_event("accept", "Принял заказ", "100")
     simulator.record_trip_completion("100", 300)
     with pytest.raises(ValueError, match="уже учтена"):
         simulator.record_trip_completion("100", 300)
