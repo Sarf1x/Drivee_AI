@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 
 from app.ai_client import ask_ai
 from app.analytics import engine
+from app.dataset_loader import DatasetLoader
 from app.simulator import ShiftSimulator
 
 router = APIRouter()
@@ -40,6 +41,14 @@ class AdvanceRequest(BaseModel):
 class CommandRequest(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
     real_ts: str | None = None
+
+
+@router.get("/dataset/diagnostics")
+def dataset_diagnostics():
+    try:
+        return {"status": "success", **DatasetLoader().diagnostics()}
+    except (OSError, ValueError) as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
 
 @router.get("/simulator/diagnostics")
