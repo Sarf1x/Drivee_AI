@@ -52,7 +52,7 @@ chmod +x start.command
 Чтобы включить свободные ответы агента:
 
 1. Скопируйте шаблон: `copy backend\.env.example backend\.env`.
-2. Откройте `backend\.env` и заполните `YANDEX_API_KEY`, `YANDEX_FOLDER_ID`, `YANDEX_PROMPT_ID`.
+2. Откройте `backend\.env` и заполните `YANDEX_API_KEY` и `YANDEX_FOLDER_ID`. `YANDEX_PROMPT_ID` необязателен.
 3. Перезапустите приложение.
 
 Файл `backend/.env` не добавляется в Git. Не публикуйте API-ключ и не отправляйте его в переписку.
@@ -73,7 +73,7 @@ chmod +x start.command
 
 ## Развёртывание на Selectel
 
-Инструкция для VPS Selectel с Ubuntu, Docker Compose и автоматическим HTTPS через Caddy находится в [DEPLOY_SELECTEL.md](DEPLOY_SELECTEL.md).
+Инструкция для VPS Selectel с Ubuntu, Docker Compose и автоматическим HTTPS через Caddy находится в [DEPLOY_SELECTEL.md](DEPLOY_SELECTEL.md). В репозитории также настроен GitHub Actions workflow для автоматического деплоя после добавления SSH secrets и настройки сервера.
 
 Для серверного запуска используются:
 - `Dockerfile` — сборка приложения;
