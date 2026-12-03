@@ -58,8 +58,8 @@ class DatasetLoader:
         return self.data_dir / filename
 
     def inspect_file(self, filename: str) -> dict:
-        specification = DATASET_FILES[filename]
         path = self._resolve(filename)
+        specification = DATASET_FILES[filename]
         result = {
             "file": filename,
             "description": specification["description"],
