@@ -682,7 +682,7 @@ class ShiftSimulator:
             self.clock = min(self.clock + timedelta(seconds=seconds), self.end_clock or self.clock)
             return self.state()
 
-    def command(self, text: str, real_ts: str | None = None) -> dict[str, Any]:
+    def command(self, text: str, real_ts: str | None = None, record_event: bool = True) -> dict[str, Any]:
         started = time.perf_counter()
         normalized = re.sub(r"\s+", " ", str(text or "").strip().lower())
         normalized = re.sub(r"[!?.,]+", "", normalized)
@@ -739,7 +739,8 @@ class ShiftSimulator:
                     answer = "Не распознал команду."
                     needs_ai = True
                 now = datetime.now().isoformat(timespec="milliseconds")
-                self._append("", "driver", None, "command", None, text, real_ts or now)
+                if record_event:
+                    self._append("", "driver", None, "command", None, text, real_ts or now)
                 # Все информационные ответы формирует Yandex AI; локальный текст остаётся
                 # резервным вариантом, если внешний сервис не настроен или недоступен.
                 needs_ai = True
@@ -882,7 +883,8 @@ class ShiftSimulator:
 
             now = datetime.now().isoformat(timespec="milliseconds")
             shift_time = self.clock.strftime("%Y-%m-%d %H:%M:%S") if self.clock else ""
-            self._append(shift_time, "driver", order_id, "command", bid, text, real_ts or now)
+            if record_event:
+                self._append(shift_time, "driver", order_id, "command", bid, text, real_ts or now)
             if intent in {"accept", "skip"} and order_id:
                 self.recommended_orders.add(order_id)
 
