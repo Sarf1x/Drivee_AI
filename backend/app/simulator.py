@@ -461,6 +461,17 @@ class ShiftSimulator:
             if not required.issubset(columns):
                 return pd.DataFrame(columns=["bid_ts", "bid_price", "source"])
             usecols = sorted(required | ({"source"} & columns))
+            stat = path.stat()
+            cache = self._cache_path(
+                "bids",
+                (stat.st_size, stat.st_mtime_ns, str(pd.Timestamp(before_ts)), tuple(usecols))
+            )
+            cached = self._read_frame_cache(cache)
+            if cached is not None:
+                if "source" not in cached.columns:
+                    cached["source"] = pd.NA
+                return cached[["bid_ts", "bid_price", "source"]]
+
             parts = []
             for chunk in self._chunks(path, usecols=usecols):
                 chunk["bid_ts"] = pd.to_datetime(chunk["bid_ts"], errors="coerce")
@@ -472,11 +483,14 @@ class ShiftSimulator:
                 if not chunk.empty:
                     parts.append(chunk)
             if not parts:
-                return pd.DataFrame(columns=["bid_ts", "bid_price", "source"])
-            result = pd.concat(parts, ignore_index=True)
-            if "source" not in result.columns:
-                result["source"] = pd.NA
-            return result[["bid_ts", "bid_price", "source"]].sort_values("bid_ts").reset_index(drop=True)
+                result = pd.DataFrame(columns=["bid_ts", "bid_price", "source"])
+            else:
+                result = pd.concat(parts, ignore_index=True)
+                if "source" not in result.columns:
+                    result["source"] = pd.NA
+                result = result[["bid_ts", "bid_price", "source"]].sort_values("bid_ts").reset_index(drop=True)
+            self._write_frame_cache(cache, result)
+            return result
         except (OSError, UnicodeError, ValueError, pd.errors.ParserError):
             return pd.DataFrame(columns=["bid_ts", "bid_price", "source"])
 
