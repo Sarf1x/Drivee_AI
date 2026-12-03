@@ -116,11 +116,11 @@
       return {ok: true, orderId: String(orderId), simulated: true};
     },
 
-    async askAssistant(command) {
+    async askAssistant(command, realTs) {
       try {
         const data = await request("/api/simulator/command", {
           method: "POST",
-          body: JSON.stringify({text: String(command || "")})
+          body: JSON.stringify({text: String(command || ""), real_ts: realTs || null})
         });
         currentState = await refreshState();
         return data;
