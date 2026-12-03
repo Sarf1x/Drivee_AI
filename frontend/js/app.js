@@ -55,6 +55,7 @@
   const els = {
     startShift: $("#start-shift"),
     shiftSelect: $("#shift-select"),
+    csvDiagnostics: $("#csv-diagnostics"),
     openDetails: $("#open-details"),
     orderList: $("#order-list"),
     feedScroll: $("#feed-scroll"),
@@ -1186,13 +1187,33 @@
   async function loadAvailableShifts() {
     if (!els.shiftSelect) return;
     try {
+      const diagnostics = await window.DriveeAPI.diagnostics();
+      if (els.csvDiagnostics) {
+        const messages = [...(diagnostics.errors || []), ...(diagnostics.warnings || [])];
+        els.csvDiagnostics.dataset.status = diagnostics.ready
+          ? diagnostics.recommendations_ready ? "success" : "warning"
+          : "error";
+        els.csvDiagnostics.textContent = messages.length
+          ? messages.join(" · ")
+          : "CSV готовы: смены и параметры заказов распознаны.";
+      }
+      if (!diagnostics.ready) {
+        els.shiftSelect.replaceChildren(new Option("Проверьте CSV-файлы", ""));
+        els.shiftSelect.disabled = true;
+        if (els.startShift) els.startShift.disabled = true;
+        return;
+      }
+
       const shifts = await window.DriveeAPI.listShifts();
       els.shiftSelect.replaceChildren();
       if (!shifts.length) {
         els.shiftSelect.add(new Option("Смены не найдены", ""));
         els.shiftSelect.disabled = true;
+        if (els.startShift) els.startShift.disabled = true;
         return;
       }
+      els.shiftSelect.disabled = false;
+      if (els.startShift) els.startShift.disabled = false;
       shifts.forEach((shift) => {
         const label = `Смена ${shift.shift_id} · ${shift.start || "начало неизвестно"}`;
         els.shiftSelect.add(new Option(label, String(shift.shift_id)));
@@ -1204,6 +1225,11 @@
     } catch (error) {
       els.shiftSelect.replaceChildren(new Option("Не удалось загрузить список смен", ""));
       els.shiftSelect.disabled = true;
+      if (els.startShift) els.startShift.disabled = true;
+      if (els.csvDiagnostics) {
+        els.csvDiagnostics.dataset.status = "error";
+        els.csvDiagnostics.textContent = error.message || "Не удалось проверить CSV";
+      }
       showToast(error.message || "Не удалось загрузить смены");
     }
   }
