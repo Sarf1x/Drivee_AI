@@ -131,6 +131,17 @@
         }));
       if (state.notification) {
         const notificationId = String(state.notification.id);
+        if (!recommendedIds.has(notificationId) && !acceptedOrders.has(notificationId) && !otherOrders.some(order => order.id === notificationId)) {
+          otherOrders.push({
+            id: notificationId,
+            price: nullableNumber(state.notification.passengerPrice),
+            pickupM: nullableNumber(state.notification.pickupM),
+            filtered: Boolean(state.notification.filtered),
+            canEvaluate: [state.notification.passengerPrice, state.notification.pickupM, state.notification.tripDistanceM, state.notification.tripDurationS].every(value => value !== null && value !== undefined),
+            smartNotification: true
+          });
+        }
+        const notificationId = String(state.notification.id);
         const alreadyListed = otherOrders.some(order => order.id === notificationId);
         if (!alreadyListed && !recommendedIds.has(notificationId) && !acceptedOrders.has(notificationId)) {
           otherOrders.push({
