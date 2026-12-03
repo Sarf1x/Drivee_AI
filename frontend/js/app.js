@@ -31,6 +31,7 @@
     fatigueTimer: null,
     voiceBusy: false,
     voiceTimer: null,
+    simulationTimer: null,
     currentRoute: null,
     activeTrip: null,
     today: null,
@@ -316,6 +317,25 @@
     if (isEmpty) els.orderList.innerHTML = "";
   }
 
+  function startSimulationClock() {
+    window.clearInterval(state.simulationTimer);
+    state.simulationTimer = window.setInterval(async () => {
+      if (!state.feedLoaded || state.currentRoute === "start") return;
+      try {
+        await window.DriveeAPI.advance(1);
+        await loadFeed();
+        const smart = await window.DriveeAPI.getSmartNotification();
+        if (smart?.notification && !state.smart.expired && state.currentRoute !== "trip") {
+          state.smart.data = smart;
+        }
+      } catch (error) {
+        window.clearInterval(state.simulationTimer);
+        state.simulationTimer = null;
+        showToast("Симуляция смены завершена или недоступна");
+      }
+    }, 1000);
+  }
+
   async function loadFeed(options = {}) {
     if (state.loadingFeed) return;
     state.loadingFeed = true;
@@ -455,6 +475,8 @@
   }
 
   function closeShift() {
+    window.clearInterval(state.simulationTimer);
+    state.simulationTimer = null;
     state.activeTrip = null;
     stopSmartTimer();
     navigate("start");
@@ -1040,6 +1062,7 @@
         navigate("orders");
         showToast("Смена начата · лента заказов");
         await Promise.all([loadFeed({ reset: true }), loadShiftSummary()]);
+        startSimulationClock();
         window.setTimeout(() => {
           els.startShift.disabled = false;
         }, 400);
