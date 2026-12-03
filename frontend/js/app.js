@@ -532,9 +532,19 @@
   }
 
   function finishTrip() {
+    const completed = state.activeTrip;
+    if (completed) {
+      if (!state.today) {
+        state.today = {earnings: 0, rides: 0, workMinutes: 0, startedAt: Date.now(), idleMinutes: 0, advice: "Показан расчёт по завершённым поездкам симуляции."};
+      }
+      const price = Number(completed.price);
+      if (Number.isFinite(price)) state.today.earnings = Number(state.today.earnings || 0) + price;
+      state.today.rides = Number(state.today.rides || 0) + 1;
+      renderShiftNumbers();
+    }
     state.activeTrip = null;
     navigate("orders");
-    showToast("Симуляция поездки завершена. Итоговая выплата в финальных CSV отсутствует.");
+    showToast("Поездка завершена. Выплата добавлена в итоги симуляции.");
   }
 
   function openSummary() {
