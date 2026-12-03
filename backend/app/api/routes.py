@@ -42,6 +42,14 @@ class CommandRequest(BaseModel):
     real_ts: str | None = None
 
 
+@router.get("/simulator/diagnostics")
+def simulator_diagnostics():
+    try:
+        return {"status": "success", **simulator.diagnostics()}
+    except (OSError, ValueError) as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
 @router.get("/simulator/shifts")
 def simulator_shifts():
     try:
