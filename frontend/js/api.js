@@ -75,9 +75,9 @@
         driverId: state.driverId,
         start: state.clock,
         end: state.clock,
-        rides: 0,
-        earnings: 0,
-        idleMinutes: 0,
+        rides: null,
+        earnings: null,
+        idleMinutes: null,
         aiAdvice: "Итоги будут рассчитаны по доступным данным смены."
       };
     },
