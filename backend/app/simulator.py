@@ -403,7 +403,6 @@ class ShiftSimulator:
                 answer = "Понял. Ограничения обновлены."
                 intent = "filter"
             elif any(term in normalized for term in ("сколько я заработал", "мой заработок", "доход за смену", "сколько поездок")):
-any(term in normalized for term in ("сколько я заработал", "мой заработок", "доход за смену", "сколько поездок")):
                 answer = "В этом фрагменте нет итогов поездок. Точный заработок неизвестен."
             elif any(term in normalized for term in ("где больше заказов", "где сейчас спрос", "сколько заказов рядом", "что в ленте", "есть заказы")):
                 answer = f"В ленте {len(current['orders'])} заказов. Ваша зона {current['driverZone']}."
