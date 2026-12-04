@@ -2465,3 +2465,46 @@ ul {
   padding: 0 14px;
   font-size: 12px;
 }
+
+
+/* ---------- Organizer CSV upload ---------- */
+.csv-upload {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+.csv-upload summary {
+  color: var(--ink);
+  font-weight: 700;
+  cursor: pointer;
+}
+.csv-upload__hint,
+.csv-upload__status {
+  margin: 9px 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.csv-upload label {
+  display: block;
+  margin: 10px 0 5px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.csv-upload input[type="file"],
+.csv-upload input[type="password"] {
+  display: block;
+  width: 100%;
+  min-height: 38px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+  font-size: 12px;
+}
+.csv-upload button {
+  margin-top: 10px;
+}
