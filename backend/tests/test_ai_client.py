@@ -100,3 +100,22 @@ def test_interpret_driver_command_rejects_invalid_json(monkeypatch):
     monkeypatch.setenv("YANDEX_FOLDER_ID", "folder-test")
 
     assert ai_client.interpret_driver_command("Сделай что-нибудь") is None
+
+
+
+def test_extract_response_text_from_nested_sdk_object():
+    result = SimpleNamespace(
+        output=[
+            SimpleNamespace(
+                content=[SimpleNamespace(type="output_text", text="Текст от YandexGPT")]
+            )
+        ]
+    )
+
+    assert ai_client._extract_response_text(result) == "Текст от YandexGPT"
+
+
+def test_extract_response_text_from_structured_output_text():
+    result = {"output_text": {"text": "Ответ в объекте"}}
+
+    assert ai_client._extract_response_text(result) == "Ответ в объекте"
