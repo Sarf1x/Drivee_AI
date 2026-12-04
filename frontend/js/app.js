@@ -1268,7 +1268,11 @@
       stream = await navigator.mediaDevices.getUserMedia({
         audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true}
       });
-      audioContext = new AudioContext({sampleRate: targetRate});
+      try {
+        audioContext = new AudioContext({sampleRate: targetRate});
+      } catch (sampleRateError) {
+        audioContext = new AudioContext();
+      }
       await audioContext.resume();
       source = audioContext.createMediaStreamSource(stream);
       processor = audioContext.createScriptProcessor(4096, 1, 1);
@@ -1350,7 +1354,6 @@
         }
       };
       state.recognition = {stop: finishRecording, cleanup};
-      processor.connect(silentGain);
       els.voiceTitle.textContent = "Слушаю…";
       els.voiceSub.textContent = "Говорите. Запись закончится после короткой паузы.";
       els.voiceState.textContent = "Микрофон включён · SpeechKit";
