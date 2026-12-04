@@ -1,3 +1,4 @@
+import asyncio
 import hmac
 import logging
 import os
@@ -585,6 +586,97 @@ def simulator_save_logs():
 @router.get("/assistant/status")
 def assistant_status():
     return {"status": "success", **ai_status()}
+
+
+class SpeechRecognitionRequest(BaseModel):
+    audio: str = Field(min_length=1, max_length=12 * 1024 * 1024)
+
+
+def _speechkit_client():
+    api_key = os.getenv("YANDEX_API_KEY", "").strip()
+    folder_id = os.getenv("YANDEX_FOLDER_ID", "").strip()
+    if not api_key or not folder_id:
+        raise HTTPException(status_code=503, detail="Для SpeechKit задайте YANDEX_API_KEY и YANDEX_FOLDER_ID в backend/.env.")
+    try:
+        from yandex_ai_studio_sdk import AIStudio
+    except ImportError as error:
+        raise HTTPException(status_code=503, detail="Не установлен yandex-ai-studio-sdk. Переустановите backend requirements.") from error
+    return AIStudio(auth=api_key, folder_id=folder_id)
+
+
+def _speechkit_text(result) -> str:
+    pieces = []
+    for chunk in getattr(result, "chunks", []) or []:
+        alternatives = getattr(chunk, "alternatives", []) or []
+        if alternatives:
+            value = getattr(alternatives[0], "text", "")
+            if value:
+                pieces.append(str(value))
+    if pieces:
+        return " ".join(pieces).strip()
+    for key in ("text", "transcript", "result"):
+        value = getattr(result, key, None)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    if isinstance(result, dict):
+        return _speechkit_text(type("SpeechResult", (), {
+            "chunks": result.get("chunks", []),
+            "text": result.get("text") or result.get("transcript") or result.get("result")
+        })())
+    return ""
+
+
+@router.post("/speech/recognize")
+async def speech_recognize(request: Request):
+    content_type = request.headers.get("content-type", "")
+    if not content_type.startswith("audio/wav"):
+        raise HTTPException(status_code=415, detail="Ожидается аудио в формате WAV.")
+    audio = await request.body()
+    if len(audio) < 1000:
+        raise HTTPException(status_code=400, detail="Запись слишком короткая. Скажите команду ещё раз.")
+    if len(audio) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Запись слишком длинная.")
+    sdk = _speechkit_client()
+    try:
+        stt = sdk.speechkit.speech_to_text(
+            audio_format="WAV",
+            model="general",
+            language_codes="ru-RU",
+        )
+        result = await asyncio.to_thread(stt.run, audio, timeout=45)
+        text = _speechkit_text(result)
+    except HTTPException:
+        raise
+    except Exception as error:
+        logger.exception("Yandex SpeechKit recognition failed")
+        raise HTTPException(status_code=502, detail="SpeechKit не смог распознать запись. Проверьте доступ к SpeechKit STT и повторите попытку.") from error
+    if not text:
+        raise HTTPException(status_code=422, detail="Не удалось разобрать речь. Попробуйте сказать команду ещё раз.")
+    return {"status": "success", "text": text}
+
+
+class SpeechSynthesisRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=1500)
+
+
+@router.post("/speech/synthesize")
+async def speech_synthesize(payload: SpeechSynthesisRequest):
+    sdk = _speechkit_client()
+    try:
+        from yandex_ai_studio_sdk._speechkit.enums import LoudnessNormalization
+        tts = sdk.speechkit.text_to_speech(
+            voice=os.getenv("YANDEX_TTS_VOICE", "vasily"),
+            role=os.getenv("YANDEX_TTS_ROLE", "sales"),
+            audio_format=sdk.speechkit.AudioFormat.MP3,
+            loudness_normalization=LoudnessNormalization.LUFS,
+        )
+        result = await asyncio.to_thread(tts.run, payload.text, timeout=45)
+    except HTTPException:
+        raise
+    except Exception as error:
+        logger.exception("Yandex SpeechKit synthesis failed")
+        raise HTTPException(status_code=502, detail="SpeechKit не смог озвучить ответ.") from error
+    return Response(content=result.data, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
 
 @router.post("/assistant/message")
