@@ -340,7 +340,11 @@ def dataset_diagnostics():
 @router.get("/simulator/diagnostics")
 def simulator_diagnostics():
     try:
-        return {"status": "success", **simulator.diagnostics()}
+        return {
+            "status": "success",
+            "upload_enabled": bool(os.getenv("DRIVEE_UPLOAD_TOKEN", "").strip()),
+            **simulator.diagnostics(),
+        }
     except (OSError, ValueError) as error:
         raise HTTPException(status_code=400, detail=str(error))
 
