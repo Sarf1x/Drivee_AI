@@ -609,25 +609,36 @@ def _speechkit_client():
 
 
 def _speechkit_text(result) -> str:
-    pieces = []
-    for chunk in getattr(result, "chunks", []) or []:
-        alternatives = getattr(chunk, "alternatives", []) or []
-        if alternatives:
-            value = getattr(alternatives[0], "text", "")
-            if value:
-                pieces.append(str(value))
-    if pieces:
-        return " ".join(pieces).strip()
-    for key in ("text", "transcript", "result"):
-        value = getattr(result, key, None)
-        if isinstance(value, str) and value.strip():
+    """Extract final transcript from SpeechKit SDK v3 result containers."""
+    def read(value):
+        if value is None:
+            return ""
+        if isinstance(value, str):
             return value.strip()
-    if isinstance(result, dict):
-        return _speechkit_text(type("SpeechResult", (), {
-            "chunks": result.get("chunks", []),
-            "text": result.get("text") or result.get("transcript") or result.get("result")
-        })())
-    return ""
+        if isinstance(value, dict):
+            direct = value.get("text") or value.get("transcript")
+            if isinstance(direct, str) and direct.strip():
+                return direct.strip()
+            return " ".join(filter(None, (read(item) for item in value.values())))
+        if isinstance(value, (list, tuple)):
+            return " ".join(filter(None, (read(item) for item in value)))
+        direct = getattr(value, "text", None)
+        if isinstance(direct, str) and direct.strip():
+            return direct.strip()
+        utterances = getattr(value, "utterances", None)
+        if utterances:
+            return " ".join(filter(None, (read(item) for item in utterances)))
+        channels = getattr(value, "channels", None)
+        if channels:
+            return read(list(channels.values()) if isinstance(channels, dict) else channels)
+        alternatives = getattr(value, "alternatives", None)
+        if alternatives:
+            return read(alternatives)
+        chunks = getattr(value, "chunks", None)
+        if chunks:
+            return read(chunks)
+        return ""
+    return read(result)
 
 
 @router.post("/speech/recognize")
@@ -643,7 +654,7 @@ async def speech_recognize(request: Request):
     sdk = _speechkit_client()
     try:
         stt = sdk.speechkit.speech_to_text(
-            audio_format="WAV",
+            audio_format="wav",
             model="general",
             language_codes="ru-RU",
         )
