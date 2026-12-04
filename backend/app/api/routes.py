@@ -642,6 +642,15 @@ def _speechkit_text(result) -> str:
         chunks = getattr(value, "chunks", None)
         if chunks:
             return read(chunks)
+        # SpeechKit API v3 returns an iterable of channels; each channel
+        # contains utterances with the recognized phrase in .text.
+        if not isinstance(value, (str, bytes, dict)):
+            try:
+                items = list(iter(value))
+            except (TypeError, RuntimeError):
+                items = []
+            if items:
+                return " ".join(filter(None, (read(item) for item in items)))
         return ""
     return read(result)
 
