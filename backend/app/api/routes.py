@@ -258,8 +258,8 @@ async def upload_dataset(
                 raise HTTPException(status_code=400, detail=f"Файл {filename} пуст.")
             uploaded_names.append(filename)
 
-        validation = DatasetLoader(staging).diagnostics()
-        if not validation["ready_for_simulator"]:
+        validation = ShiftSimulator(data_dir=staging).diagnostics()
+        if not validation["ready"]:
             raise HTTPException(
                 status_code=422,
                 detail={
