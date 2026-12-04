@@ -328,7 +328,11 @@ async def upload_dataset(
 @router.get("/dataset/diagnostics")
 def dataset_diagnostics():
     try:
-        return {"status": "success", **DatasetLoader().diagnostics()}
+        return {
+            "status": "success",
+            "upload_enabled": bool(os.getenv("DRIVEE_UPLOAD_TOKEN", "").strip()),
+            **DatasetLoader().diagnostics(),
+        }
     except (OSError, ValueError) as error:
         raise HTTPException(status_code=400, detail=str(error))
 
