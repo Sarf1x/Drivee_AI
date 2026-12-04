@@ -562,6 +562,11 @@ def simulator_command(payload: CommandRequest, http_request: Request):
                         "error_type": type(error).__name__,
                     },
                 ) from error
+        # The browser UI expects a plain string, never a model/SDK object.
+        if not isinstance(result.get("text"), str):
+            result["text"] = _speechkit_text(result.get("text")) or json.dumps(
+                result.get("text"), ensure_ascii=False, default=str
+            )
         simulator.log_assistant("info", result.get("text", ""), result.get("orderId"), result.get("bid"))
         return {"status": "success", **result}
     except RuntimeError as error:
