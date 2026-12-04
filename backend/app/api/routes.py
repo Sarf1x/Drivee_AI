@@ -700,7 +700,7 @@ async def speech_synthesize(payload: SpeechSynthesisRequest):
         # Fall back to a supported Russian general voice instead of returning 502.
         livetts_voices = {"vasily", "sergey", "denis", "irina", "sofia", "vera"}
         if voice in livetts_voices:
-            logger.warning("Configured LiveTTS voice %s is incompatible with SDK general TTS; using er mil", voice)
+            logger.warning("Configured LiveTTS voice %s is incompatible with SDK general TTS; using ermil", voice)
             voice, role = "ermil", "neutral"
         tts = sdk.speechkit.text_to_speech(
             voice=voice,
