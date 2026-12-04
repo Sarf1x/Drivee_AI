@@ -1179,7 +1179,9 @@
     els.voiceTitle.textContent = "Готово";
     els.voiceSub.textContent = "Ответ сформирован.";
     els.voiceState.textContent = "Команда обработана";
-    const spokenAnswer = assistantAnswerText(answer?.text ?? answer?.answer ?? answer);
+    const spokenAnswer = typeof answer?.text === "string"
+      ? answer.text.trim()
+      : assistantAnswerText(answer?.answer ?? answer);
     els.voiceAnswerText.textContent = spokenAnswer || "ИИ не вернул текстовый ответ.";
     if (spokenAnswer && answer.intent !== "offline") {
       window.DriveeAPI.synthesizeSpeech(spokenAnswer).then(blob => {
