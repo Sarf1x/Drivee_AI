@@ -33,6 +33,7 @@
     fatigueTimer: null,
     voiceBusy: false,
     recognition: null,
+    voiceAudio: null,
     voiceTimer: null,
     simulationTimer: null,
     simulationBusy: false,
@@ -1091,6 +1092,7 @@
     state.voiceBusy = false;
     if (!els.voiceSheet) return;
 
+    if (state.voiceAudio) { state.voiceAudio.pause(); state.voiceAudio = null; }
     if (state.recognition) {
       const recognition = state.recognition;
       state.recognition = null;
@@ -1177,7 +1179,26 @@
     els.voiceTitle.textContent = "Готово";
     els.voiceSub.textContent = "Ответ сформирован.";
     els.voiceState.textContent = "Команда обработана";
-    els.voiceAnswerText.textContent = assistantAnswerText(answer?.text ?? answer?.answer ?? answer) || "ИИ не вернул текстовый ответ.";
+    const spokenAnswer = assistantAnswerText(answer?.text ?? answer?.answer ?? answer);
+    els.voiceAnswerText.textContent = spokenAnswer || "ИИ не вернул текстовый ответ.";
+    if (spokenAnswer && answer.intent !== "offline") {
+      window.DriveeAPI.synthesizeSpeech(spokenAnswer).then(blob => {
+        if (overlays.voice.element.hidden) return;
+        if (state.voiceAudio) state.voiceAudio.pause();
+        const audioUrl = URL.createObjectURL(blob);
+        const audio = new Audio(audioUrl);
+        state.voiceAudio = audio;
+        audio.onended = () => { URL.revokeObjectURL(audioUrl); if (state.voiceAudio === audio) state.voiceAudio = null; };
+        audio.play().catch(() => {
+          els.voiceSub.textContent = "Ответ готов. Нажмите на него, чтобы прослушать.";
+          els.voiceAnswerText.style.cursor = "pointer";
+          els.voiceAnswerText.onclick = () => audio.play().catch(() => {});
+        });
+      }).catch(error => {
+        console.warn("SpeechKit TTS unavailable:", error);
+        els.voiceSub.textContent = "Ответ сформирован. Озвучивание временно недоступно.";
+      });
+    }
     els.voiceOpenSmart.hidden = answer.intent !== "filter";
     els.voiceResult.hidden = false;
     state.voiceBusy = false;
@@ -1192,73 +1213,158 @@
     }
   }
 
-  function beginVoiceCapture() {
-    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!Recognition) {
-      els.voiceState.textContent = "Распознавание недоступно";
-      els.voiceSub.textContent = "Этот браузер не поддерживает распознавание речи. Используйте готовые команды.";
+  function encodeWav(samples, sampleRate) {
+    const bytesPerSample = 2;
+    const buffer = new ArrayBuffer(44 + samples.length * bytesPerSample);
+    const view = new DataView(buffer);
+    const writeText = (offset, value) => {
+      for (let index = 0; index < value.length; index += 1) view.setUint8(offset + index, value.charCodeAt(index));
+    };
+    writeText(0, "RIFF");
+    view.setUint32(4, 36 + samples.length * bytesPerSample, true);
+    writeText(8, "WAVE");
+    writeText(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * bytesPerSample, true);
+    view.setUint16(32, bytesPerSample, true);
+    view.setUint16(34, 16, true);
+    writeText(36, "data");
+    view.setUint32(40, samples.length * bytesPerSample, true);
+    let offset = 44;
+    for (const sample of samples) {
+      const clipped = Math.max(-1, Math.min(1, sample));
+      view.setInt16(offset, clipped < 0 ? clipped * 0x8000 : clipped * 0x7fff, true);
+      offset += 2;
+    }
+    return new Blob([buffer], {type: "audio/wav"});
+  }
+
+  async function beginVoiceCapture() {
+    if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) {
+      els.voiceState.textContent = "Микрофон недоступен";
+      els.voiceSub.textContent = "Откройте приложение в Chrome или Яндекс Браузере через localhost и разрешите доступ к микрофону.";
       return;
     }
     if (state.recognition) {
-      try {
-        state.recognition.stop();
-      } catch (error) {
-        state.recognition = null;
-      }
+      state.recognition.stopRequested = true;
+      state.recognition.stop();
+      return;
     }
-
-    const recognition = new Recognition();
-    state.recognition = recognition;
-    recognition.lang = "ru-RU";
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-
-    recognition.onstart = () => {
+    let stream;
+    let audioContext;
+    let processor;
+    let source;
+    let silentGain;
+    const chunks = [];
+    let recording = true;
+    let speechStarted = false;
+    let silenceMs = 0;
+    let totalMs = 0;
+    const targetRate = 16000;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true}
+      });
+      audioContext = new AudioContext({sampleRate: targetRate});
+      await audioContext.resume();
+      source = audioContext.createMediaStreamSource(stream);
+      processor = audioContext.createScriptProcessor(4096, 1, 1);
+      silentGain = audioContext.createGain();
+      silentGain.gain.value = 0;
+      source.connect(processor);
+      processor.connect(silentGain);
+      silentGain.connect(audioContext.destination);
+      const actualRate = audioContext.sampleRate;
+      const downsample = (input) => {
+        if (actualRate === targetRate) return input;
+        const ratio = actualRate / targetRate;
+        const outputLength = Math.floor(input.length / ratio);
+        const output = new Float32Array(outputLength);
+        for (let i = 0; i < outputLength; i += 1) {
+          const start = Math.floor(i * ratio);
+          const end = Math.min(Math.floor((i + 1) * ratio), input.length);
+          let sum = 0;
+          for (let j = start; j < end; j += 1) sum += input[j];
+          output[i] = sum / Math.max(1, end - start);
+        }
+        return output;
+      };
+      processor.onaudioprocess = (event) => {
+        if (!recording) return;
+        const input = event.inputBuffer.getChannelData(0);
+        let peak = 0;
+        for (let i = 0; i < input.length; i += 1) peak = Math.max(peak, Math.abs(input[i]));
+        const duration = input.length / actualRate * 1000;
+        totalMs += duration;
+        if (peak > 0.018) {
+          speechStarted = true;
+          silenceMs = 0;
+        } else if (speechStarted) {
+          silenceMs += duration;
+        }
+        chunks.push(downsample(input));
+        if ((speechStarted && silenceMs > 1300) || totalMs > 12000) finishRecording();
+      };
+      const cleanup = async () => {
+        recording = false;
+        if (processor) {
+          processor.onaudioprocess = null;
+          try { processor.disconnect(); } catch (error) {}
+        }
+        try { source?.disconnect(); } catch (error) {}
+        try { silentGain?.disconnect(); } catch (error) {}
+        stream?.getTracks().forEach(track => track.stop());
+        if (audioContext && audioContext.state !== "closed") await audioContext.close();
+        if (state.recognition?.cleanup === cleanup) state.recognition = null;
+      };
+      const finishRecording = async () => {
+        if (!recording) return;
+        recording = false;
+        const stopRequested = state.recognition?.stopRequested;
+        await cleanup();
+        els.voiceSheet.classList.remove("is-listening");
+        if (!speechStarted || chunks.length === 0) {
+          els.voiceState.textContent = "Речь не обнаружена";
+          els.voiceSub.textContent = "Скажите команду после сигнала и сделайте короткую паузу.";
+          return;
+        }
+        els.voiceState.textContent = "Отправляю запись в SpeechKit";
+        els.voiceSub.textContent = "Yandex распознаёт вашу речь…";
+        try {
+          const length = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+          const samples = new Float32Array(length);
+          let position = 0;
+          chunks.forEach(chunk => { samples.set(chunk, position); position += chunk.length; });
+          const wav = encodeWav(samples, targetRate);
+          const phrase = await window.DriveeAPI.recognizeSpeech(wav);
+          if (!phrase.trim()) throw new Error("SpeechKit не распознал слова. Попробуйте ещё раз.");
+          startVoice(phrase, new Date().toISOString());
+        } catch (error) {
+          els.voiceState.textContent = "Не удалось распознать речь";
+          els.voiceSub.textContent = error.message || "Ошибка SpeechKit. Попробуйте ещё раз.";
+        }
+      };
+      state.recognition = {stop: finishRecording, cleanup};
+      processor.connect(silentGain);
       els.voiceTitle.textContent = "Слушаю…";
-      els.voiceSub.textContent = "Произнесите короткую команду.";
-      els.voiceState.textContent = "Микрофон включён";
+      els.voiceSub.textContent = "Говорите. Запись закончится после короткой паузы.";
+      els.voiceState.textContent = "Микрофон включён · SpeechKit";
       els.voiceSheet.classList.add("is-listening");
       els.voiceSheet.classList.remove("is-processing");
-    };
-
-    recognition.onresult = (event) => {
-      const phrase = event.results?.[0]?.[0]?.transcript || "";
-      els.voiceSheet.classList.remove("is-listening");
-      if (!phrase.trim()) {
-        els.voiceState.textContent = "Речь не распознана";
-        els.voiceSub.textContent = "Попробуйте ещё раз или выберите готовую команду.";
-        return;
-      }
-      startVoice(phrase, new Date().toISOString());
-    };
-
-    recognition.onerror = (event) => {
-      const messages = {
-        "not-allowed": "Нет доступа к микрофону. Разрешите его для localhost в настройках браузера.",
-        "service-not-allowed": "Браузер запретил сервис распознавания речи.",
-        "no-speech": "Речь не обнаружена. Попробуйте говорить ближе к микрофону.",
-        "audio-capture": "Микрофон не найден или занят другой программой.",
-        "network": "Сервис распознавания речи недоступен. Проверьте подключение к интернету.",
-        "aborted": "Распознавание остановлено."
-      };
-      els.voiceSheet.classList.remove("is-listening");
-      els.voiceState.textContent = "Распознавание не выполнено";
-      els.voiceSub.textContent = messages[event.error] || "Не удалось распознать речь. Попробуйте ещё раз или выберите готовую команду.";
-    };
-
-    recognition.onend = () => {
-      els.voiceSheet.classList.remove("is-listening");
-      if (state.recognition === recognition) state.recognition = null;
-    };
-
-    try {
-      recognition.start();
     } catch (error) {
+      stream?.getTracks().forEach(track => track.stop());
+      if (audioContext && audioContext.state !== "closed") await audioContext.close();
       state.recognition = null;
       els.voiceState.textContent = "Микрофон не запущен";
-      els.voiceSub.textContent = "Не удалось включить микрофон. Попробуйте ещё раз.";
+      els.voiceSub.textContent = error.name === "NotAllowedError"
+        ? "Разрешите доступ к микрофону в настройках браузера."
+        : error.message || "Проверьте подключение микрофона и повторите попытку.";
     }
   }
+
 
   async function loadAvailableShifts() {
     if (!els.shiftSelect) return;
