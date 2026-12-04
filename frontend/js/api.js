@@ -8,13 +8,28 @@
   let acceptedOrders = new Set();
   let revealedOrders = new Set();
 
+  function responseErrorMessage(data, status) {
+    const detail = data?.detail ?? data?.message ?? data?.error;
+    if (typeof detail === "string" && detail.trim()) return detail.trim();
+    if (detail && typeof detail === "object") {
+      const message = detail.message || detail.detail || detail.error_description;
+      if (typeof message === "string" && message.trim()) {
+        const statusHint = detail.provider_status ? ` (код провайдера: ${detail.provider_status})` : "";
+        return message.trim() + statusHint;
+      }
+      const type = detail.error_type || detail.type;
+      if (type) return `Ошибка сервера: ${String(type)} (HTTP ${status})`;
+    }
+    return `Ошибка сервера: HTTP ${status}`;
+  }
+
   async function request(path, options = {}) {
     const response = await fetch(`${API_BASE}${path}`, {
       ...options,
       headers: {"Content-Type": "application/json", ...(options.headers || {})}
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.detail || `Ошибка сервера: ${response.status}`);
+    if (!response.ok) throw new Error(responseErrorMessage(data, response.status));
     return data;
   }
 
@@ -322,9 +337,20 @@
         if (["accept", "skip"].includes(data.intent) && data.orderId) {
           acceptedOrders.add(String(data.orderId));
         }
-        return data;
+        const plainText = typeof data.text === "string"
+          ? data.text
+          : typeof data.answer === "string"
+            ? data.answer
+            : "";
+        if (!plainText) {
+          throw new Error("Сервер вернул ответ без текстового поля. Проверьте журнал backend.");
+        }
+        return {...data, text: plainText};
       } catch (error) {
-        return {intent: "offline", text: error.message};
+        const message = error instanceof Error && error.message
+          ? error.message
+          : "Не удалось связаться с ИИ-помощником.";
+        return {intent: "offline", text: message};
       }
     },
 
