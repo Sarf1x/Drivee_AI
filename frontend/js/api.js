@@ -278,6 +278,34 @@
       return {ok: true, orderId: String(orderId), simulated: true};
     },
 
+    async recognizeSpeech(audioBlob) {
+      const response = await fetch(`${API_BASE}/api/speech/recognize`, {
+        method: "POST",
+        headers: {"Content-Type": "audio/wav"},
+        body: audioBlob
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const detail = data.detail;
+        throw new Error(typeof detail === "string" ? detail : detail?.message || `Ошибка распознавания: ${response.status}`);
+      }
+      return data.text || "";
+    },
+
+    async synthesizeSpeech(text) {
+      const response = await fetch(`${API_BASE}/api/speech/synthesize`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({text: String(text || "").slice(0, 1500)})
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        const detail = data.detail;
+        throw new Error(typeof detail === "string" ? detail : "Не удалось синтезировать речь");
+      }
+      return response.blob();
+    },
+
     async askAssistant(command, realTs) {
       try {
         const data = await request("/api/simulator/command", {
