@@ -238,7 +238,11 @@ async def upload_dataset(
     with tempfile.TemporaryDirectory(prefix=".drivee-upload-", dir=data_dir) as temporary:
         staging = Path(temporary) / "dataset"
         staging.mkdir()
-        for filename in allowed_names:
+        # Keep unchanged files available in staging via hard links, but never
+        # hard-link a file that will be overwritten: opening that staged path
+        # with "wb" would truncate the active file through the shared inode.
+        upload_names = {Path(item.filename or "").name for item in files}
+        for filename in allowed_names - upload_names:
             current = data_dir / filename
             if current.is_file():
                 os.link(current, staging / filename)
