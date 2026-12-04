@@ -693,19 +693,21 @@ class SpeechSynthesisRequest(BaseModel):
 async def speech_synthesize(payload: SpeechSynthesisRequest):
     sdk = _speechkit_client()
     try:
-        voice = os.getenv("YANDEX_TTS_VOICE", "vasily").strip()
-        role = os.getenv("YANDEX_TTS_ROLE", "sales").strip()
-        # vasily/sales belongs to Yandex LiveTTS, not the general voice family.
-        # Passing the model explicitly prevents an InvalidArgument 502 response.
-        tts_options = {
-            "voice": voice,
-            "role": role,
-            "audio_format": sdk.speechkit.AudioFormat.MP3,
-            "loudness_normalization": "LUFS",
-        }
-        if voice in {"vasily", "sergey", "denis", "irina", "sofia", "vera"}:
-            tts_options["model"] = "livetts"
-        tts = sdk.speechkit.text_to_speech(**tts_options)
+        voice = os.getenv("YANDEX_TTS_VOICE", "ermil").strip().lower()
+        role = os.getenv("YANDEX_TTS_ROLE", "neutral").strip().lower()
+        # The installed AI Studio SDK text_to_speech helper targets the general
+        # model. LiveTTS-only voices (including vasily) are not compatible with it.
+        # Fall back to a supported Russian general voice instead of returning 502.
+        livetts_voices = {"vasily", "sergey", "denis", "irina", "sofia", "vera"}
+        if voice in livetts_voices:
+            logger.warning("Configured LiveTTS voice %s is incompatible with SDK general TTS; using er mil", voice)
+            voice, role = "ermil", "neutral"
+        tts = sdk.speechkit.text_to_speech(
+            voice=voice,
+            role=role,
+            audio_format=sdk.speechkit.AudioFormat.MP3,
+            loudness_normalization="LUFS",
+        )
         result = await asyncio.to_thread(tts.run, payload.text, timeout=45)
         if not getattr(result, "data", None):
             raise RuntimeError("SpeechKit вернул пустой аудиофайл")
