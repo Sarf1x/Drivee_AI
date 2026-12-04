@@ -75,6 +75,16 @@
             <option value="">Загрузка смен…</option>
           </select>
           <p class="csv-diagnostics" id="csv-diagnostics" role="status">Проверяю структуру CSV…</p>
+          <details class="csv-upload">
+            <summary>Загрузить CSV организаторов</summary>
+            <p class="csv-upload__hint">Можно выбрать несколько файлов. Поддерживаются CSV смен, заказов, уведомлений, ставок и статистики зон.</p>
+            <label for="csv-upload-files">Файлы CSV</label>
+            <input id="csv-upload-files" type="file" accept=".csv,text/csv" multiple>
+            <label for="csv-upload-token">Код доступа к загрузке</label>
+            <input id="csv-upload-token" type="password" autocomplete="off" placeholder="DRIVEE_UPLOAD_TOKEN">
+            <button class="btn btn--secondary" type="button" id="csv-upload-submit">Проверить и загрузить</button>
+            <p class="csv-upload__status" id="csv-upload-status" role="status"></p>
+          </details>
         </div>
 
         <div class="start__actions">
