@@ -32,9 +32,11 @@ DATA_DIR="${DATA_DIR:-/srv/drivee/data}"
 
 API_KEY="$(read_env_value backend/.env YANDEX_API_KEY)"
 FOLDER_ID="$(read_env_value backend/.env YANDEX_FOLDER_ID)"
+UPLOAD_TOKEN="$(read_env_value backend/.env DRIVEE_UPLOAD_TOKEN)"
 [[ -n "$API_KEY" && "$API_KEY" != "your_api_key" ]] || fail "Set YANDEX_API_KEY in backend/.env."
 [[ -n "$FOLDER_ID" && "$FOLDER_ID" != "your_folder_id" ]] || fail "Set YANDEX_FOLDER_ID in backend/.env."
-unset API_KEY FOLDER_ID
+[[ -n "$UPLOAD_TOKEN" && "$UPLOAD_TOKEN" != "replace_with_a_long_random_secret" ]] || fail "Set a unique DRIVEE_UPLOAD_TOKEN in backend/.env."
+unset API_KEY FOLDER_ID UPLOAD_TOKEN
 ok "Required configuration values are present (secret values were not displayed)."
 
 for file in feed_snapshots.csv orders.csv; do
