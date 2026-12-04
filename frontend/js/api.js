@@ -8,13 +8,28 @@
   let acceptedOrders = new Set();
   let revealedOrders = new Set();
 
+  function responseErrorMessage(data, status) {
+    const detail = data?.detail ?? data?.message ?? data?.error;
+    if (typeof detail === "string" && detail.trim()) return detail.trim();
+    if (detail && typeof detail === "object") {
+      const message = detail.message || detail.detail || detail.error_description;
+      if (typeof message === "string" && message.trim()) {
+        const statusHint = detail.provider_status ? ` (код провайдера: ${detail.provider_status})` : "";
+        return message.trim() + statusHint;
+      }
+      const type = detail.error_type || detail.type;
+      if (type) return `Ошибка сервера: ${String(type)} (HTTP ${status})`;
+    }
+    return `Ошибка сервера: HTTP ${status}`;
+  }
+
   async function request(path, options = {}) {
     const response = await fetch(`${API_BASE}${path}`, {
       ...options,
       headers: {"Content-Type": "application/json", ...(options.headers || {})}
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.detail || `Ошибка сервера: ${response.status}`);
+    if (!response.ok) throw new Error(responseErrorMessage(data, response.status));
     return data;
   }
 
@@ -73,6 +88,34 @@
       return request("/api/simulator/diagnostics");
     },
 
+    async uploadDataset(files, token) {
+      const form = new FormData();
+      Array.from(files || []).forEach(file => form.append("files", file, file.name));
+      const response = await fetch(`${API_BASE}/api/dataset/upload`, {
+        method: "POST",
+        headers: {"X-Upload-Token": String(token || "")},
+        body: form
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const detail = data.detail;
+        const message = typeof detail === "string"
+          ? detail
+          : detail?.message || JSON.stringify(detail || `Ошибка сервера: ${response.status}`);
+        throw new Error(message);
+      }
+      currentState = null;
+      currentRecommendations = null;
+      loadedShift = null;
+      acceptedOrders.clear();
+      revealedOrders.clear();
+      return data;
+    },
+
+    async aiStatus() {
+      return request("/api/assistant/status");
+    },
+
     async listShifts() {
       const result = await request("/api/simulator/shifts");
       return result.shifts || [];
@@ -92,17 +135,29 @@
     },
 
     async getShift() {
-      const state = await ensureShift();
+      await ensureShift();
+      const summary = await request("/api/simulator/summary");
       return {
-        id: state.shiftId,
-        driverId: state.driverId,
-        start: state.startClock,
-        end: state.clock,
-        rides: null,
-        earnings: null,
-        idleMinutes: null,
-        aiAdvice: "Итоги будут рассчитаны по доступным данным смены."
+        id: summary.shiftId,
+        start: summary.start,
+        end: summary.end,
+        rides: summary.rides,
+        earnings: summary.earnings,
+        workMinutes: summary.workMinutes,
+        idleMinutes: summary.idleMinutes,
+        aiAdvice: summary.advice
       };
+    },
+
+    async completeTrip(orderId, amount) {
+      return request("/api/simulator/trip/complete", {
+        method: "POST",
+        body: JSON.stringify({
+          order_id: String(orderId),
+          amount: Number(amount),
+          real_ts: new Date().toISOString()
+        })
+      });
     },
 
     async getRecommendations() {
@@ -132,13 +187,13 @@
           .map(order => String(order.id))
       );
       const orders = state.orders
-        .filter(order => !acceptedOrders.has(String(order.id)))
+        .filter(order => !order.filtered && !acceptedOrders.has(String(order.id)))
         .map(mapOrder);
       const otherOrders = [];
       if (state.notification) {
         const notificationId = String(state.notification.id);
         const existsInFeed = state.orders.some(order => String(order.id) === notificationId);
-        if (!existsInFeed && !recommendedIds.has(notificationId) && !acceptedOrders.has(notificationId) && !otherOrders.some(order => order.id === notificationId)) {
+        if (!existsInFeed && !state.notification.filtered && !recommendedIds.has(notificationId) && !acceptedOrders.has(notificationId) && !otherOrders.some(order => order.id === notificationId)) {
           otherOrders.push({
             id: notificationId,
             price: nullableNumber(state.notification.passengerPrice),
@@ -149,7 +204,7 @@
           });
         }
       }
-      if (state.notification && revealedOrders.has(String(state.notification.id)) && !acceptedOrders.has(String(state.notification.id)) && !orders.some(order => order.id === String(state.notification.id))) {
+      if (state.notification && !state.notification.filtered && revealedOrders.has(String(state.notification.id)) && !acceptedOrders.has(String(state.notification.id)) && !orders.some(order => order.id === String(state.notification.id))) {
         orders.push(mapOrder({...state.notification, id: String(state.notification.id)}));
       }
       return {
@@ -238,6 +293,34 @@
       return {ok: true, orderId: String(orderId), simulated: true};
     },
 
+    async recognizeSpeech(audioBlob) {
+      const response = await fetch(`${API_BASE}/api/speech/recognize`, {
+        method: "POST",
+        headers: {"Content-Type": "audio/wav"},
+        body: audioBlob
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const detail = data.detail;
+        throw new Error(typeof detail === "string" ? detail : detail?.message || `Ошибка распознавания: ${response.status}`);
+      }
+      return data.text || "";
+    },
+
+    async synthesizeSpeech(text) {
+      const response = await fetch(`${API_BASE}/api/speech/synthesize`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({text: String(text || "").slice(0, 1500)})
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        const detail = data.detail;
+        throw new Error(typeof detail === "string" ? detail : "Не удалось синтезировать речь");
+      }
+      return response.blob();
+    },
+
     async askAssistant(command, realTs) {
       try {
         const data = await request("/api/simulator/command", {
@@ -254,9 +337,20 @@
         if (["accept", "skip"].includes(data.intent) && data.orderId) {
           acceptedOrders.add(String(data.orderId));
         }
-        return data;
+        const plainText = typeof data.text === "string"
+          ? data.text
+          : typeof data.answer === "string"
+            ? data.answer
+            : "";
+        if (!plainText) {
+          throw new Error("Сервер вернул ответ без текстового поля. Проверьте журнал backend.");
+        }
+        return {...data, text: plainText};
       } catch (error) {
-        return {intent: "offline", text: error.message};
+        const message = error instanceof Error && error.message
+          ? error.message
+          : "Не удалось связаться с ИИ-помощником.";
+        return {intent: "offline", text: message};
       }
     },
 

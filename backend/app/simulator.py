@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import csv
+import hashlib
+import os
 import re
 import threading
 import time
@@ -65,9 +67,48 @@ class ShiftSimulator:
         self.logs: list[dict[str, Any]] = []
         self.announced_orders: set[str] = set()
         self.recommended_orders: set[str] = set()
+        self.accepted_order_ids: set[str] = set()
+        self.skipped_order_ids: set[str] = set()
         self._available_shifts_cache_key: tuple[int, ...] | None = None
         self._available_shifts_cache: list[dict[str, Any]] | None = None
         self.historical_bids = pd.DataFrame(columns=["bid_ts", "bid_price", "source"])
+
+    def _cache_path(self, kind: str, fingerprint: Any) -> Path | None:
+        cache_dir = Path(os.getenv("DRIVEE_CACHE_DIR", str(self.data_dir / ".drivee_cache"))).expanduser()
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            return None
+        digest = hashlib.sha256(repr(fingerprint).encode("utf-8")).hexdigest()[:20]
+        return cache_dir / f"{kind}_{digest}.csv"
+
+    @staticmethod
+    def _read_frame_cache(path: Path | None) -> pd.DataFrame | None:
+        if path is None or not path.is_file():
+            return None
+        try:
+            return pd.read_csv(path, low_memory=False)
+        except (OSError, UnicodeError, ValueError, pd.errors.ParserError):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return None
+
+    @staticmethod
+    def _write_frame_cache(path: Path | None, frame: pd.DataFrame) -> None:
+        if path is None:
+            return
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        try:
+            frame.to_csv(temporary, index=False)
+            os.replace(temporary, path)
+        except OSError:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+
 
     @staticmethod
     def _normalize_id(value: Any) -> str:
@@ -286,31 +327,50 @@ class ShiftSimulator:
                     f"{feed_path.name}: отсутствуют столбцы {', '.join(sorted(missing_feed))}"
                 )
             feed_usecols = sorted(feed_required | (feed_optional & feed_columns))
-            feed_parts, smart_parts = [], []
-            for chunk in self._chunks(feed_path, usecols=feed_usecols):
-                self._validate_columns(chunk, feed_path.name, feed_required)
-                for column in feed_optional:
-                    if column not in chunk.columns:
-                        chunk[column] = pd.NA
-                part = chunk[chunk["shift_id"].map(self._normalize_id) == self._normalize_id(shift_id)]
-                if not part.empty:
-                    feed_parts.append(part)
+            feed_stat = feed_path.stat()
+            feed_cache = self._cache_path(
+                "feed",
+                (self._normalize_id(shift_id), feed_stat.st_size, feed_stat.st_mtime_ns, tuple(feed_usecols))
+            )
+            feed = self._read_frame_cache(feed_cache)
+            if feed is None:
+                feed_parts = []
+                for chunk in self._chunks(feed_path, usecols=feed_usecols):
+                    self._validate_columns(chunk, feed_path.name, feed_required)
+                    for column in feed_optional:
+                        if column not in chunk.columns:
+                            chunk[column] = pd.NA
+                    part = chunk[chunk["shift_id"].map(self._normalize_id) == self._normalize_id(shift_id)]
+                    if not part.empty:
+                        feed_parts.append(part)
+                if not feed_parts:
+                    raise ValueError(f"Смена {shift_id} не найдена в снимках ленты")
+                feed = pd.concat(feed_parts, ignore_index=True)
+                self._write_frame_cache(feed_cache, feed)
+
+            smart = pd.DataFrame(columns=sorted(smart_required | smart_optional))
             if smart_path.is_file():
+                smart_stat = smart_path.stat()
                 smart_encoding = detect_csv_encoding(smart_path)
                 smart_columns = set(pd.read_csv(smart_path, encoding=smart_encoding, nrows=0).columns)
                 if smart_required.issubset(smart_columns):
                     smart_usecols = sorted(smart_required | (smart_optional & smart_columns))
-                    for chunk in self._chunks(smart_path, usecols=smart_usecols):
-                        for column in smart_optional:
-                            if column not in chunk.columns:
-                                chunk[column] = pd.NA
-                        part = chunk[chunk["shift_id"].map(self._normalize_id) == self._normalize_id(shift_id)]
-                        if not part.empty:
-                            smart_parts.append(part)
-            if not feed_parts:
-                raise ValueError(f"Смена {shift_id} не найдена в снимках ленты")
-            feed = pd.concat(feed_parts, ignore_index=True)
-            smart = pd.concat(smart_parts, ignore_index=True) if smart_parts else pd.DataFrame(columns=sorted(smart_required | smart_optional))
+                    smart_cache = self._cache_path(
+                        "smart",
+                        (self._normalize_id(shift_id), smart_stat.st_size, smart_stat.st_mtime_ns, tuple(smart_usecols))
+                    )
+                    smart = self._read_frame_cache(smart_cache)
+                    if smart is None:
+                        smart_parts = []
+                        for chunk in self._chunks(smart_path, usecols=smart_usecols):
+                            for column in smart_optional:
+                                if column not in chunk.columns:
+                                    chunk[column] = pd.NA
+                            part = chunk[chunk["shift_id"].map(self._normalize_id) == self._normalize_id(shift_id)]
+                            if not part.empty:
+                                smart_parts.append(part)
+                        smart = pd.concat(smart_parts, ignore_index=True) if smart_parts else pd.DataFrame(columns=smart_usecols)
+                        self._write_frame_cache(smart_cache, smart)
             feed["ts"] = pd.to_datetime(feed["ts"], errors="coerce")
             if not smart.empty:
                 smart["sent_ts"] = pd.to_datetime(smart["sent_ts"], errors="coerce")
@@ -351,16 +411,24 @@ class ShiftSimulator:
                     f"{orders_path.name}: отсутствуют столбцы {', '.join(sorted(missing_order))}"
                 )
             order_usecols = sorted(order_required | (order_optional & order_columns))
-            order_parts = []
-            for chunk in self._chunks(orders_path, usecols=order_usecols):
-                self._validate_columns(chunk, orders_path.name, order_required)
-                for column in order_optional:
-                    if column not in chunk.columns:
-                        chunk[column] = pd.NA
-                part = chunk[chunk["order_id"].map(self._normalize_id).isin(order_ids)]
-                if not part.empty:
-                    order_parts.append(part)
-            orders = pd.concat(order_parts, ignore_index=True) if order_parts else pd.DataFrame(columns=sorted(order_required | order_optional))
+            orders_stat = orders_path.stat()
+            orders_cache = self._cache_path(
+                "orders",
+                (self._normalize_id(shift_id), orders_stat.st_size, orders_stat.st_mtime_ns, tuple(sorted(order_ids)), tuple(order_usecols))
+            )
+            orders = self._read_frame_cache(orders_cache)
+            if orders is None:
+                order_parts = []
+                for chunk in self._chunks(orders_path, usecols=order_usecols):
+                    self._validate_columns(chunk, orders_path.name, order_required)
+                    for column in order_optional:
+                        if column not in chunk.columns:
+                            chunk[column] = pd.NA
+                    part = chunk[chunk["order_id"].map(self._normalize_id).isin(order_ids)]
+                    if not part.empty:
+                        order_parts.append(part)
+                orders = pd.concat(order_parts, ignore_index=True) if order_parts else pd.DataFrame(columns=order_usecols)
+                self._write_frame_cache(orders_cache, orders)
             self.orders = {self._normalize_id(row["order_id"]): row for row in orders.to_dict("records") if self._normalize_id(row["order_id"])}
             self.frames = {"feed": feed, "smart": smart}
             self.shift_id = self._normalize_id(shift_id)
@@ -373,6 +441,7 @@ class ShiftSimulator:
             self.logs = []
             self.announced_orders = set()
             self.recommended_orders = set()
+            self.accepted_order_ids = set()
             return self.state()
 
     @staticmethod
@@ -395,6 +464,17 @@ class ShiftSimulator:
             if not required.issubset(columns):
                 return pd.DataFrame(columns=["bid_ts", "bid_price", "source"])
             usecols = sorted(required | ({"source"} & columns))
+            stat = path.stat()
+            cache = self._cache_path(
+                "bids",
+                (stat.st_size, stat.st_mtime_ns, str(pd.Timestamp(before_ts)), tuple(usecols))
+            )
+            cached = self._read_frame_cache(cache)
+            if cached is not None:
+                if "source" not in cached.columns:
+                    cached["source"] = pd.NA
+                return cached[["bid_ts", "bid_price", "source"]]
+
             parts = []
             for chunk in self._chunks(path, usecols=usecols):
                 chunk["bid_ts"] = pd.to_datetime(chunk["bid_ts"], errors="coerce")
@@ -406,11 +486,14 @@ class ShiftSimulator:
                 if not chunk.empty:
                     parts.append(chunk)
             if not parts:
-                return pd.DataFrame(columns=["bid_ts", "bid_price", "source"])
-            result = pd.concat(parts, ignore_index=True)
-            if "source" not in result.columns:
-                result["source"] = pd.NA
-            return result[["bid_ts", "bid_price", "source"]].sort_values("bid_ts").reset_index(drop=True)
+                result = pd.DataFrame(columns=["bid_ts", "bid_price", "source"])
+            else:
+                result = pd.concat(parts, ignore_index=True)
+                if "source" not in result.columns:
+                    result["source"] = pd.NA
+                result = result[["bid_ts", "bid_price", "source"]].sort_values("bid_ts").reset_index(drop=True)
+            self._write_frame_cache(cache, result)
+            return result
         except (OSError, UnicodeError, ValueError, pd.errors.ParserError):
             return pd.DataFrame(columns=["bid_ts", "bid_price", "source"])
 
@@ -493,7 +576,8 @@ class ShiftSimulator:
             for index, order_id in enumerate(ids):
                 item = self._payload(order_id, pickups[index] if index < len(pickups) else None)
                 if item:
-                    item["filtered"] = self._filtered(item)
+                    item["filtered"] = self._filtered(item) or self._normalize_id(order_id) in self.skipped_order_ids
+                    item["skipped"] = self._normalize_id(order_id) in self.skipped_order_ids
                     orders.append(item)
             smart = self.frames["smart"]
             notification = None
@@ -507,7 +591,8 @@ class ShiftSimulator:
                         if notification_price is not None:
                             notification["passengerPrice"] = notification_price
                         notification["driverZone"] = self._number(row.get("driver_zone"))
-                        notification["filtered"] = self._filtered(notification)
+                        notification["skipped"] = self._normalize_id(notification["id"]) in self.skipped_order_ids
+                        notification["filtered"] = self._filtered(notification) or notification["skipped"]
                         sent = row["sent_ts"].to_pydatetime()
                         notification["sentAt"] = sent.strftime("%Y-%m-%d %H:%M:%S")
                         notification["ttlSeconds"] = max(0, 6 - int((self.clock - sent).total_seconds()))
@@ -564,7 +649,7 @@ class ShiftSimulator:
                     "estimatedRubPerMinute": score["price_per_min"],
                     "totalDistanceKm": score["total_distance_km"],
                     "totalTimeMinutes": score["total_time_min"],
-                    "recommend": category in {"Хорошая", "Высокая"} and not order["filtered"]
+                    "recommend": category in {"Хорошая", "Высокая"} and not order["filtered"] and order_id not in self.skipped_order_ids and order_id not in self.accepted_order_ids
                 }
                 ranked.append(recommendation)
             ranked.sort(key=lambda item: item["score"], reverse=True)
@@ -602,7 +687,7 @@ class ShiftSimulator:
             self.clock = min(self.clock + timedelta(seconds=seconds), self.end_clock or self.clock)
             return self.state()
 
-    def command(self, text: str, real_ts: str | None = None) -> dict[str, Any]:
+    def command(self, text: str, real_ts: str | None = None, record_event: bool = True) -> dict[str, Any]:
         started = time.perf_counter()
         normalized = re.sub(r"\s+", " ", str(text or "").strip().lower())
         normalized = re.sub(r"[!?.,]+", "", normalized)
@@ -658,10 +743,11 @@ class ShiftSimulator:
                 else:
                     answer = "Не распознал команду."
                     needs_ai = True
+                # Любой информационный запрос должен получить ответ от подключённой LLM.
+                needs_ai = True
                 now = datetime.now().isoformat(timespec="milliseconds")
-                self._append("", "driver", None, "command", None, text, real_ts or now)
-                if not needs_ai:
-                    self._append("", "assistant", None, "info", None, answer, now)
+                if record_event:
+                    self._append("", "driver", None, "command", None, text, real_ts or now)
                 return {
                     "intent": "info",
                     "text": answer,
@@ -774,18 +860,25 @@ class ShiftSimulator:
                     target = best or top_order
                     order_id = str(target["id"])
                     self.recommended_orders.add(order_id)
+                    self.skipped_order_ids.add(self._normalize_id(order_id))
                     answer = "Понял. Заказ пропущен."
                     intent = "skip"
                 else:
                     answer = "Сейчас нет выбранного заказа."
             elif any(term in normalized for term in ("бери", "берём", "берем", "принять", "возьми", "согласен", "принимаю", "давай его")):
-                if best or top_order:
-                    target = best or top_order
+                price_match = re.search(r"\bза\s+(\d+(?:[.,]\d+)?)", normalized)
+                requested_price = float(price_match.group(1).replace(",", ".")) if price_match else None
+                candidates = [item for item in ranked if not item.get("filtered")]
+                if requested_price is not None:
+                    target = next((item for item in candidates if self._number(item.get("passengerPrice")) == requested_price), None)
+                else:
+                    target = best or next((item for item in candidates if item.get("recommend")), None)
+                if target:
                     order_id = str(target["id"])
-                    answer = f"Понял. Заказ {order_id} принят в симуляции."
+                    answer = f"Понял. Заказ {order_id} за {int(target['passengerPrice'])} рублей принят в симуляции."
                     intent = "accept"
                 else:
-                    answer = "Сейчас нет подходящего заказа."
+                    answer = "Не нашёл подходящий заказ с указанной ценой." if requested_price is not None else "Сейчас нет подходящего заказа."
             elif any(term in normalized for term in ("повтори", "ещё раз", "еще раз", "что ты предложил")):
                 if best:
                     order_id = str(best["id"])
@@ -795,9 +888,15 @@ class ShiftSimulator:
 
             now = datetime.now().isoformat(timespec="milliseconds")
             shift_time = self.clock.strftime("%Y-%m-%d %H:%M:%S") if self.clock else ""
-            self._append(shift_time, "driver", order_id, "command", bid, text, real_ts or now)
+            if record_event:
+                self._append(shift_time, "driver", order_id, "command", bid, text, real_ts or now)
             if intent in {"accept", "skip"} and order_id:
                 self.recommended_orders.add(order_id)
+                if intent == "accept":
+                    self.accepted_order_ids.add(self._normalize_id(order_id))
+                    self.skipped_order_ids.discard(self._normalize_id(order_id))
+                else:
+                    self.accepted_order_ids.discard(self._normalize_id(order_id))
 
         return {
             "intent": intent,
@@ -805,15 +904,77 @@ class ShiftSimulator:
             "orderId": order_id,
             "bid": bid,
             "preferences": self.preferences.copy(),
-            "needs_ai": answer == "Не распознал команду.",
+            "needs_ai": intent == "info",
             "latencyMs": round((time.perf_counter() - started) * 1000, 2)
         }
+
+    def record_trip_completion(self, order_id: str, amount: float, real_ts: str | None = None) -> dict[str, Any]:
+        if not order_id or len(str(order_id)) > 100:
+            raise ValueError("Некорректный идентификатор заказа")
+        if not pd.notna(amount) or float(amount) < 0:
+            raise ValueError("Некорректная сумма поездки")
+        with self.lock:
+            if self.clock is None or self.shift_id is None:
+                raise RuntimeError("Сначала загрузите смену")
+            normalized_order_id = self._normalize_id(order_id)
+            if normalized_order_id not in self.orders:
+                raise ValueError("Заказ не относится к загруженной смене")
+            if normalized_order_id not in self.accepted_order_ids:
+                raise ValueError("Сначала примите заказ")
+            if any(
+                row.get("action") == "trip_complete"
+                and self._normalize_id(row.get("order_id")) == normalized_order_id
+                for row in self.logs
+            ):
+                raise ValueError("Эта поездка уже учтена")
+            shift_time = self.clock.strftime("%Y-%m-%d %H:%M:%S")
+            self._append(
+                shift_time, "driver", normalized_order_id, "trip_complete",
+                float(amount), "Поездка завершена", real_ts or datetime.now().isoformat(timespec="milliseconds")
+            )
+            return self.shift_summary()
+
+    def shift_summary(self) -> dict[str, Any]:
+        with self.lock:
+            if self.clock is None or self.start_clock is None:
+                raise RuntimeError("Сначала загрузите смену")
+            completed = [
+                row for row in self.logs
+                if row.get("action") == "trip_complete"
+                and self._normalize_id(row.get("order_id")) in self.orders
+                and row.get("ts")
+                and self.start_clock.strftime("%Y-%m-%d %H:%M:%S") <= str(row["ts"]) <= self.clock.strftime("%Y-%m-%d %H:%M:%S")
+            ]
+            earnings = sum(float(row.get("bid") or 0) for row in completed)
+            work_minutes = max(0, int((self.clock - self.start_clock).total_seconds() // 60))
+            return {
+                "shiftId": self.shift_id,
+                "start": self.start_clock.strftime("%Y-%m-%d %H:%M:%S"),
+                "end": self.clock.strftime("%Y-%m-%d %H:%M:%S"),
+                "earnings": round(earnings, 2),
+                "rides": len(completed),
+                "workMinutes": work_minutes,
+                "idleMinutes": None,
+                "advice": (
+                    "Доход и число поездок рассчитаны по завершённым поездкам текущей симуляции."
+                    if completed else
+                    "В этой смене пока нет завершённых поездок. Доход появится после завершения заказа."
+                ),
+            }
 
     def record_driver_event(self, action: str, text: str, order_id: str | None = None, bid: float | None = None, real_ts: str | None = None):
         allowed = {"accept", "skip", "bid"}
         if action not in allowed:
             raise ValueError("Недопустимый тип действия водителя")
         with self.lock:
+            normalized_order_id = self._normalize_id(order_id) if order_id else ""
+            if action in {"accept", "skip"} and normalized_order_id:
+                if normalized_order_id not in self.orders:
+                    raise ValueError("Заказ не относится к загруженной смене")
+                if action == "accept":
+                    self.accepted_order_ids.add(normalized_order_id)
+                else:
+                    self.accepted_order_ids.discard(normalized_order_id)
             shift_time = self.clock.strftime("%Y-%m-%d %H:%M:%S") if self.clock else ""
             self._append(shift_time, "driver", order_id, "command", bid, text, real_ts or datetime.now().isoformat(timespec="milliseconds"))
 

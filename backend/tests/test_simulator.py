@@ -61,6 +61,13 @@ def make_data(tmp_path):
     ]).to_csv(tmp_path / "orders.csv", index=False)
 
 
+def test_basic_identity_question_is_routed_to_ai(tmp_path):
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    result = simulator.command("Ты кто")
+    assert result["intent"] == "info"
+    assert result["needs_ai"] is True
+
+
 def test_load_shift_from_reduced_csv_without_outcome_columns(tmp_path):
     make_data(tmp_path)
     simulator = ShiftSimulator(data_dir=tmp_path)
@@ -88,8 +95,10 @@ def test_voice_command_sets_filter_and_creates_log_rows(tmp_path):
     make_data(tmp_path)
     simulator = ShiftSimulator(data_dir=tmp_path)
     simulator.load_shift("10")
-    result = simulator.command("Только от 300 рублей")
-    assert result["preferences"]["min_price"] == 300
+    result = simulator.command("Только от 400 рублей")
+    assert result["preferences"]["min_price"] == 400
+    filtered = {order["id"]: order["filtered"] for order in simulator.state()["orders"]}
+    assert filtered == {"100": True, "101": False}
     assert len(simulator.logs) == 1
     assert simulator.logs[0]["speaker"] == "driver"
     assert simulator.logs[0]["action"] == "command"
@@ -593,3 +602,104 @@ def test_exported_log_protects_spreadsheet_formula_cells(tmp_path):
     simulator = ShiftSimulator(data_dir=tmp_path)
     simulator.record_event("info", "=HYPERLINK(\"https://example.com\",\"click\")")
     assert "'=HYPERLINK" in simulator.export_logs()
+
+
+
+def test_load_shift_reuses_persistent_csv_cache(tmp_path, monkeypatch):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    first = simulator.load_shift("10")
+    assert (tmp_path / ".drivee_cache").is_dir()
+
+    def unexpected_scan(*args, **kwargs):
+        pytest.fail("Повторная загрузка не должна перечитывать исходные CSV чанками")
+
+    monkeypatch.setattr(simulator, "_chunks", unexpected_scan)
+    second = simulator.load_shift("10")
+
+    assert second["shiftId"] == first["shiftId"]
+    assert [order["id"] for order in second["orders"]] == ["100", "101"]
+
+
+
+def test_replayed_ai_command_does_not_duplicate_driver_log(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+    simulator.command("Фраза, которую локальный парсер не знает")
+    assert len(simulator.logs) == 1
+
+    result = simulator.command("только от 400 рублей", record_event=False)
+
+    assert result["intent"] == "filter"
+    assert len(simulator.logs) == 1
+
+
+
+def test_completed_trip_is_included_in_backend_shift_summary(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+    simulator.advance(120)
+    simulator.record_driver_event("accept", "Принял заказ", "100")
+
+    first = simulator.record_trip_completion("100", 370)
+    assert first["rides"] == 1
+    assert first["earnings"] == 370
+    assert first["workMinutes"] == 0
+
+    simulator.record_driver_event("accept", "Принял заказ", "101")
+    second = simulator.record_trip_completion("101", 450)
+    assert second["rides"] == 2
+    assert second["earnings"] == 820
+    assert len([row for row in simulator.logs if row["action"] == "trip_complete"]) == 2
+
+
+def test_trip_completion_requires_active_shift_and_valid_amount(tmp_path):
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    with pytest.raises(RuntimeError, match="Сначала загрузите смену"):
+        simulator.record_trip_completion("100", 300)
+
+    make_data(tmp_path)
+    simulator.load_shift("10")
+    with pytest.raises(ValueError, match="Некорректная сумма"):
+        simulator.record_trip_completion("100", -1)
+
+
+
+def test_trip_completion_rejects_unknown_and_duplicate_orders(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+
+    with pytest.raises(ValueError, match="не относится"):
+        simulator.record_trip_completion("999", 300)
+    with pytest.raises(ValueError, match="Сначала примите"):
+        simulator.record_trip_completion("100", 300)
+
+    simulator.record_driver_event("accept", "Принял заказ", "100")
+    simulator.record_trip_completion("100", 300)
+    with pytest.raises(ValueError, match="уже учтена"):
+        simulator.record_trip_completion("100", 300)
+
+    summary = simulator.shift_summary()
+    assert summary["rides"] == 1
+    assert summary["earnings"] == 300
+
+
+def test_skip_command_removes_order_from_recommendations(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+    before = simulator.recommendations(record_events=False)["best"]
+    assert before is not None
+
+    result = simulator.command("пропусти")
+    assert result["intent"] == "skip"
+    after = simulator.recommendations(record_events=False)["best"]
+    assert after is None or after["id"] != before["id"]
+
+    state = simulator.state()
+    skipped = next(order for order in state["orders"] if order["id"] == before["id"])
+    assert skipped["filtered"] is True
+    assert skipped["skipped"] is True

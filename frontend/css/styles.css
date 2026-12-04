@@ -1757,14 +1757,25 @@ ul {
 
 .smart-empty__card {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 18px;
   min-height: clamp(270px, 44vh, 380px);
   margin-top: 4px;
-  padding: 20px;
+  padding: 24px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: #fff;
+}
+
+.smart-empty__message {
+  max-width: 290px;
+  margin: 0;
+  color: #777;
+  font-size: 12px;
+  line-height: 1.55;
+  text-align: center;
 }
 
 .smart-reset {
@@ -2432,4 +2443,79 @@ ul {
 .sheet--voice.is-processing .voice-chips {
   opacity: 0.55;
   pointer-events: none;
+}
+
+
+.voice-manual {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  width: 100%;
+  margin-top: 14px;
+}
+
+.voice-manual input {
+  min-width: 0;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid #e8e8e8;
+  border-radius: 12px;
+  background: #f7f7f7;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+.voice-manual input:focus {
+  outline: 2px solid var(--green);
+  outline-offset: 1px;
+}
+
+.voice-manual .btn {
+  min-height: 42px;
+  padding: 0 14px;
+  font-size: 12px;
+}
+
+
+/* ---------- Organizer CSV upload ---------- */
+.csv-upload {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+.csv-upload summary {
+  color: var(--ink);
+  font-weight: 700;
+  cursor: pointer;
+}
+.csv-upload__hint,
+.csv-upload__status {
+  margin: 9px 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.csv-upload label {
+  display: block;
+  margin: 10px 0 5px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.csv-upload input[type="file"],
+.csv-upload input[type="password"] {
+  display: block;
+  width: 100%;
+  min-height: 38px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+  font-size: 12px;
+}
+.csv-upload button {
+  margin-top: 10px;
 }

@@ -1,0 +1,6 @@
+on_http_request:
+  - actions:
+      - type: basic-auth
+        config:
+          credentials:
+            - demo:CHANGE_THIS_TO_A_LONG_RANDOM_PASSWORD

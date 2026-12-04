@@ -1,0 +1,67 @@
+name: Deploy Drivee AI to Selectel VPS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: drivee-ai-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Validate deployment secrets
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          test -n "$VPS_HOST" || (echo "Missing VPS_HOST" && exit 1)
+          test -n "$VPS_USER" || (echo "Missing VPS_USER" && exit 1)
+          test -n "$VPS_SSH_KEY" || (echo "Missing VPS_SSH_KEY" && exit 1)
+          test -n "$VPS_KNOWN_HOSTS" || (echo "Missing VPS_KNOWN_HOSTS" && exit 1)
+
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Deploy over SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" 'bash -se' <<'REMOTE'
+            set -euo pipefail
+            cd /opt/Drivee_AI
+            test -f .env || { echo "Missing /opt/Drivee_AI/.env"; exit 1; }
+            test -f backend/.env || { echo "Missing /opt/Drivee_AI/backend/.env"; exit 1; }
+            test -d /srv/drivee/data || { echo "Missing /srv/drivee/data"; exit 1; }
+            git fetch origin main
+            git checkout main
+            git reset --hard origin/main
+            docker compose config --quiet
+            docker compose up -d --build --remove-orphans
+            docker compose ps
+            for attempt in $(seq 1 30); do
+              if docker compose exec -T app python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"; then
+                echo "Drivee AI health check passed"
+                exit 0
+              fi
+              sleep 5
+            done
+            docker compose logs --tail=100 app
+            exit 1
+          REMOTE

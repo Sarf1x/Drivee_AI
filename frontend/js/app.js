@@ -33,6 +33,7 @@
     fatigueTimer: null,
     voiceBusy: false,
     recognition: null,
+    voiceAudio: null,
     voiceTimer: null,
     simulationTimer: null,
     simulationBusy: false,
@@ -58,6 +59,10 @@
     startShift: $("#start-shift"),
     shiftSelect: $("#shift-select"),
     csvDiagnostics: $("#csv-diagnostics"),
+    csvUploadFiles: $("#csv-upload-files"),
+    csvUploadToken: $("#csv-upload-token"),
+    csvUploadSubmit: $("#csv-upload-submit"),
+    csvUploadStatus: $("#csv-upload-status"),
     openDetails: $("#open-details"),
     orderList: $("#order-list"),
     feedScroll: $("#feed-scroll"),
@@ -120,6 +125,8 @@
     voiceMic: $("#voice-mic"),
     voiceAgain: $("#voice-again"),
     voiceChips: $("#voice-chips"),
+    voiceManualForm: $("#voice-manual-form"),
+    voiceManualInput: $("#voice-manual-input"),
   };
 
 
@@ -531,10 +538,29 @@
     return state.activeTrip;
   }
 
-  function finishTrip() {
-    state.activeTrip = null;
-    navigate("orders");
-    showToast("Симуляция поездки завершена. Итоговая выплата в финальных CSV отсутствует.");
+  async function finishTrip() {
+    const completed = state.activeTrip;
+    if (!completed) return;
+
+    const amount = Number(completed.price);
+    if (!completed.id || completed.price == null || !Number.isFinite(amount) || amount < 0) {
+      showToast("Не удалось определить заказ или сумму поездки");
+      return;
+    }
+
+    if (els.finishTrip) els.finishTrip.disabled = true;
+    try {
+      await window.DriveeAPI.completeTrip(completed.id, amount);
+      state.activeTrip = null;
+      await loadShiftSummary();
+      await loadFeed();
+      navigate("orders");
+      showToast("Поездка завершена. Выплата учтена в итогах смены.");
+    } catch (error) {
+      showToast(error.message || "Не удалось сохранить завершение поездки");
+    } finally {
+      if (els.finishTrip) els.finishTrip.disabled = false;
+    }
   }
 
   function openSummary() {
@@ -1066,6 +1092,7 @@
     state.voiceBusy = false;
     if (!els.voiceSheet) return;
 
+    if (state.voiceAudio) { state.voiceAudio.pause(); state.voiceAudio = null; }
     if (state.recognition) {
       const recognition = state.recognition;
       state.recognition = null;
@@ -1084,6 +1111,33 @@
     els.voiceOpenSmart.hidden = true;
     els.voiceSaid.textContent = "";
     els.voiceAnswerText.textContent = "";
+  }
+
+  function assistantAnswerText(value) {
+    if (typeof value === "string") return value.trim();
+    if (value === null || value === undefined) return "";
+    if (typeof value === "number" || typeof value === "boolean") return String(value);
+    if (Array.isArray(value)) {
+      return value.map(assistantAnswerText).filter(Boolean).join("\\n");
+    }
+    if (typeof value === "object") {
+      for (const key of ["text", "answer", "message", "content", "output_text", "response"]) {
+        if (value[key] !== undefined && value[key] !== value) {
+          const candidate = assistantAnswerText(value[key]);
+          if (candidate) return candidate;
+        }
+      }
+      if (Array.isArray(value.output)) {
+        const output = assistantAnswerText(value.output);
+        if (output) return output;
+      }
+      try {
+        return JSON.stringify(value, null, 2);
+      } catch (error) {
+        return "Получен ответ в неподдерживаемом формате.";
+      }
+    }
+    return "";
   }
 
   async function startVoice(command, realTs) {
@@ -1110,6 +1164,11 @@
       answer = {intent: "offline", text: "Не удалось обработать команду. Проверьте соединение с сервером."};
     }
 
+    if (answer.intent === "filter") {
+      await waitForSimulationIdle();
+      await loadFeed();
+    }
+
     if (overlays.voice.element.hidden) {
       state.voiceBusy = false;
       return;
@@ -1120,18 +1179,31 @@
     els.voiceTitle.textContent = "Готово";
     els.voiceSub.textContent = "Ответ сформирован.";
     els.voiceState.textContent = "Команда обработана";
-    els.voiceAnswerText.textContent = answer.text || "Нет ответа.";
+    const spokenAnswer = typeof answer?.text === "string"
+      ? answer.text.trim()
+      : assistantAnswerText(answer?.answer ?? answer);
+    els.voiceAnswerText.textContent = spokenAnswer || "ИИ не вернул текстовый ответ.";
+    if (spokenAnswer && answer.intent !== "offline") {
+      window.DriveeAPI.synthesizeSpeech(spokenAnswer).then(blob => {
+        if (overlays.voice.element.hidden) return;
+        if (state.voiceAudio) state.voiceAudio.pause();
+        const audioUrl = URL.createObjectURL(blob);
+        const audio = new Audio(audioUrl);
+        state.voiceAudio = audio;
+        audio.onended = () => { URL.revokeObjectURL(audioUrl); if (state.voiceAudio === audio) state.voiceAudio = null; };
+        audio.play().catch(() => {
+          els.voiceSub.textContent = "Ответ готов. Нажмите на него, чтобы прослушать.";
+          els.voiceAnswerText.style.cursor = "pointer";
+          els.voiceAnswerText.onclick = () => audio.play().catch(() => {});
+        });
+      }).catch(error => {
+        console.warn("SpeechKit TTS unavailable:", error);
+        els.voiceSub.textContent = "Ответ сформирован. Озвучивание временно недоступно.";
+      });
+    }
     els.voiceOpenSmart.hidden = answer.intent !== "filter";
     els.voiceResult.hidden = false;
     state.voiceBusy = false;
-
-    window.DriveeAPI.logAssistantEvent(
-      "info",
-      answer.text || "Ответ помощника",
-      answer.orderId || null,
-      new Date().toISOString(),
-      answer.bid
-    ).catch(() => {});
 
     if (answer.intent === "accept" && answer.orderId && state.currentRoute !== "trip") {
       const order = state.orders.find(item => String(item.id) === String(answer.orderId))
@@ -1143,87 +1215,191 @@
     }
   }
 
-  function beginVoiceCapture() {
-    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!Recognition) {
-      els.voiceState.textContent = "Распознавание недоступно";
-      els.voiceSub.textContent = "Этот браузер не поддерживает распознавание речи. Используйте готовые команды.";
+  function encodeWav(samples, sampleRate) {
+    const bytesPerSample = 2;
+    const buffer = new ArrayBuffer(44 + samples.length * bytesPerSample);
+    const view = new DataView(buffer);
+    const writeText = (offset, value) => {
+      for (let index = 0; index < value.length; index += 1) view.setUint8(offset + index, value.charCodeAt(index));
+    };
+    writeText(0, "RIFF");
+    view.setUint32(4, 36 + samples.length * bytesPerSample, true);
+    writeText(8, "WAVE");
+    writeText(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * bytesPerSample, true);
+    view.setUint16(32, bytesPerSample, true);
+    view.setUint16(34, 16, true);
+    writeText(36, "data");
+    view.setUint32(40, samples.length * bytesPerSample, true);
+    let offset = 44;
+    for (const sample of samples) {
+      const clipped = Math.max(-1, Math.min(1, sample));
+      view.setInt16(offset, clipped < 0 ? clipped * 0x8000 : clipped * 0x7fff, true);
+      offset += 2;
+    }
+    return new Blob([buffer], {type: "audio/wav"});
+  }
+
+  async function beginVoiceCapture() {
+    if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) {
+      els.voiceState.textContent = "Микрофон недоступен";
+      els.voiceSub.textContent = "Откройте приложение в Chrome или Яндекс Браузере через localhost и разрешите доступ к микрофону.";
       return;
     }
     if (state.recognition) {
-      try {
-        state.recognition.stop();
-      } catch (error) {
-        state.recognition = null;
-      }
+      state.recognition.stopRequested = true;
+      state.recognition.stop();
+      return;
     }
-
-    const recognition = new Recognition();
-    state.recognition = recognition;
-    recognition.lang = "ru-RU";
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-
-    recognition.onstart = () => {
+    let stream;
+    let audioContext;
+    let processor;
+    let source;
+    let silentGain;
+    const chunks = [];
+    let recording = true;
+    let speechStarted = false;
+    let silenceMs = 0;
+    let totalMs = 0;
+    const targetRate = 16000;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true}
+      });
+      try {
+        audioContext = new AudioContext({sampleRate: targetRate});
+      } catch (sampleRateError) {
+        audioContext = new AudioContext();
+      }
+      await audioContext.resume();
+      source = audioContext.createMediaStreamSource(stream);
+      processor = audioContext.createScriptProcessor(4096, 1, 1);
+      silentGain = audioContext.createGain();
+      silentGain.gain.value = 0;
+      source.connect(processor);
+      processor.connect(silentGain);
+      silentGain.connect(audioContext.destination);
+      const actualRate = audioContext.sampleRate;
+      const downsample = (input) => {
+        if (actualRate === targetRate) return input;
+        const ratio = actualRate / targetRate;
+        const outputLength = Math.floor(input.length / ratio);
+        const output = new Float32Array(outputLength);
+        for (let i = 0; i < outputLength; i += 1) {
+          const start = Math.floor(i * ratio);
+          const end = Math.min(Math.floor((i + 1) * ratio), input.length);
+          let sum = 0;
+          for (let j = start; j < end; j += 1) sum += input[j];
+          output[i] = sum / Math.max(1, end - start);
+        }
+        return output;
+      };
+      processor.onaudioprocess = (event) => {
+        if (!recording) return;
+        const input = event.inputBuffer.getChannelData(0);
+        let peak = 0;
+        for (let i = 0; i < input.length; i += 1) peak = Math.max(peak, Math.abs(input[i]));
+        const duration = input.length / actualRate * 1000;
+        totalMs += duration;
+        if (peak > 0.006) {
+          speechStarted = true;
+          silenceMs = 0;
+        } else if (speechStarted) {
+          silenceMs += duration;
+        }
+        chunks.push(downsample(input));
+        if ((speechStarted && silenceMs > 1300) || totalMs > 12000) finishRecording();
+      };
+      const cleanup = async () => {
+        recording = false;
+        if (processor) {
+          processor.onaudioprocess = null;
+          try { processor.disconnect(); } catch (error) {}
+        }
+        try { source?.disconnect(); } catch (error) {}
+        try { silentGain?.disconnect(); } catch (error) {}
+        stream?.getTracks().forEach(track => track.stop());
+        if (audioContext && audioContext.state !== "closed") await audioContext.close();
+        if (state.recognition?.cleanup === cleanup) state.recognition = null;
+      };
+      const finishRecording = async () => {
+        if (!recording) return;
+        recording = false;
+        const stopRequested = state.recognition?.stopRequested;
+        await cleanup();
+        els.voiceSheet.classList.remove("is-listening");
+        if (!speechStarted || chunks.length === 0) {
+          els.voiceTitle.textContent = "Речь не обнаружена";
+          els.voiceState.textContent = "Микрофон не уловил голос";
+          els.voiceSub.textContent = "Проверьте выбранный микрофон и уровень громкости, затем попробуйте ещё раз.";
+          return;
+        }
+        els.voiceState.textContent = "Отправляю запись в SpeechKit";
+        els.voiceSub.textContent = "Yandex распознаёт вашу речь…";
+        try {
+          const length = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+          const samples = new Float32Array(length);
+          let position = 0;
+          chunks.forEach(chunk => { samples.set(chunk, position); position += chunk.length; });
+          const wav = encodeWav(samples, targetRate);
+          const phrase = await window.DriveeAPI.recognizeSpeech(wav);
+          if (!phrase.trim()) throw new Error("SpeechKit не распознал слова. Попробуйте ещё раз.");
+          startVoice(phrase, new Date().toISOString());
+        } catch (error) {
+          els.voiceTitle.textContent = "Не распознано";
+          els.voiceState.textContent = "Не удалось распознать речь";
+          els.voiceSub.textContent = error.message || "Ошибка SpeechKit. Проверьте доступ к API и повторите попытку.";
+        }
+      };
+      state.recognition = {stop: finishRecording, cleanup};
       els.voiceTitle.textContent = "Слушаю…";
-      els.voiceSub.textContent = "Произнесите короткую команду.";
-      els.voiceState.textContent = "Микрофон включён";
+      els.voiceSub.textContent = "Говорите. Запись закончится после короткой паузы.";
+      els.voiceState.textContent = "Микрофон включён · SpeechKit";
       els.voiceSheet.classList.add("is-listening");
       els.voiceSheet.classList.remove("is-processing");
-    };
-
-    recognition.onresult = (event) => {
-      const phrase = event.results?.[0]?.[0]?.transcript || "";
-      els.voiceSheet.classList.remove("is-listening");
-      if (!phrase.trim()) {
-        els.voiceState.textContent = "Речь не распознана";
-        els.voiceSub.textContent = "Попробуйте ещё раз или выберите готовую команду.";
-        return;
-      }
-      startVoice(phrase, new Date().toISOString());
-    };
-
-    recognition.onerror = (event) => {
-      const messages = {
-        "not-allowed": "Нет доступа к микрофону. Разрешите его для localhost в настройках браузера.",
-        "service-not-allowed": "Браузер запретил сервис распознавания речи.",
-        "no-speech": "Речь не обнаружена. Попробуйте говорить ближе к микрофону.",
-        "audio-capture": "Микрофон не найден или занят другой программой.",
-        "network": "Сервис распознавания речи недоступен. Проверьте подключение к интернету.",
-        "aborted": "Распознавание остановлено."
-      };
-      els.voiceSheet.classList.remove("is-listening");
-      els.voiceState.textContent = "Распознавание не выполнено";
-      els.voiceSub.textContent = messages[event.error] || "Не удалось распознать речь. Попробуйте ещё раз или выберите готовую команду.";
-    };
-
-    recognition.onend = () => {
-      els.voiceSheet.classList.remove("is-listening");
-      if (state.recognition === recognition) state.recognition = null;
-    };
-
-    try {
-      recognition.start();
     } catch (error) {
+      stream?.getTracks().forEach(track => track.stop());
+      if (audioContext && audioContext.state !== "closed") await audioContext.close();
       state.recognition = null;
       els.voiceState.textContent = "Микрофон не запущен";
-      els.voiceSub.textContent = "Не удалось включить микрофон. Попробуйте ещё раз.";
+      els.voiceSub.textContent = error.name === "NotAllowedError"
+        ? "Разрешите доступ к микрофону в настройках браузера."
+        : error.message || "Проверьте подключение микрофона и повторите попытку.";
     }
   }
+
 
   async function loadAvailableShifts() {
     if (!els.shiftSelect) return;
     if (els.startShift) els.startShift.disabled = true;
     try {
       const diagnostics = await window.DriveeAPI.diagnostics();
+      let aiStatus = null;
+      try {
+        aiStatus = await window.DriveeAPI.aiStatus();
+      } catch (error) {
+        console.warn("Yandex AI status unavailable:", error);
+      }
       if (els.csvDiagnostics) {
         const messages = [...(diagnostics.errors || []), ...(diagnostics.warnings || [])];
+        messages.push(
+          aiStatus?.configured
+            ? "Yandex AI: ключ и Folder ID найдены; доступность API проверится при первом запросе."
+            : "Yandex AI: добавьте YANDEX_API_KEY и YANDEX_FOLDER_ID в backend/.env."
+        );
+        messages.push(
+          diagnostics.upload_enabled
+            ? "Загрузка CSV организаторов включена."
+            : "Загрузка CSV отключена: задайте DRIVEE_UPLOAD_TOKEN в backend/.env."
+        );
         els.csvDiagnostics.dataset.status = diagnostics.ready
-          ? diagnostics.recommendations_ready ? "success" : "warning"
+          ? diagnostics.recommendations_ready && aiStatus?.configured ? "success" : "warning"
           : "error";
-        els.csvDiagnostics.textContent = messages.length
-          ? messages.join(" · ")
-          : "CSV готовы: смены и параметры заказов распознаны.";
+        els.csvDiagnostics.textContent = messages.join(" · ");
       }
       if (!diagnostics.ready) {
         els.shiftSelect.replaceChildren(new Option("Начать без CSV-файлов", "__empty__"));
@@ -1262,14 +1438,69 @@
     }
   }
 
+  async function waitForSimulationIdle() {
+    const deadline = Date.now() + 10000;
+    while ((state.simulationBusy || state.loadingFeed) && Date.now() < deadline) {
+      await new Promise((resolve) => window.setTimeout(resolve, 40));
+    }
+  }
+
   function bindEvents() {
+    if (els.csvUploadSubmit) {
+      els.csvUploadSubmit.addEventListener("click", async () => {
+        const files = Array.from(els.csvUploadFiles?.files || []);
+        const token = els.csvUploadToken?.value || "";
+        if (!files.length) {
+          showToast("Сначала выберите CSV-файлы организаторов");
+          return;
+        }
+        if (!token.trim()) {
+          showToast("Введите код доступа к загрузке CSV");
+          return;
+        }
+        els.csvUploadSubmit.disabled = true;
+        if (els.csvUploadStatus) els.csvUploadStatus.textContent = "Проверяю файлы и загружаю…";
+        try {
+          const result = await window.DriveeAPI.uploadDataset(files, token);
+          if (els.csvUploadStatus) {
+            els.csvUploadStatus.textContent = `Загружено: ${(result.uploaded || []).join(", ")}. Выберите смену заново.`;
+          }
+          if (els.csvUploadFiles) els.csvUploadFiles.value = "";
+          if (els.csvUploadToken) els.csvUploadToken.value = "";
+          state.feedLoaded = false;
+          state.feed = null;
+          state.orders = [];
+          state.today = null;
+          state.activeTrip = null;
+          state.lastFeedRenderKey = null;
+          window.clearInterval(state.simulationTimer);
+          state.simulationTimer = null;
+          await loadAvailableShifts();
+          showToast("Новые CSV проверены и подключены");
+        } catch (error) {
+          console.error("CSV upload failed:", error);
+          if (els.csvUploadStatus) els.csvUploadStatus.textContent = error.message || "Не удалось загрузить CSV";
+          showToast(error.message || "Ошибка загрузки CSV");
+        } finally {
+          els.csvUploadSubmit.disabled = false;
+        }
+      });
+    }
+
     if (els.startShift) {
       els.startShift.addEventListener("click", async () => {
         els.startShift.disabled = true;
+        window.clearInterval(state.simulationTimer);
+        state.simulationTimer = null;
+        stopSmartTimer();
         try {
+          await waitForSimulationIdle();
           const shiftId = els.shiftSelect?.value;
           if (shiftId === "__empty__" || !shiftId) {
             state.activeTrip = null;
+            state.feedLoaded = true;
+            state.loadingFeed = false;
+            state.today = null;
             state.smart.data = null;
             state.smart.empty = true;
             state.smart.expired = false;
@@ -1302,14 +1533,20 @@
             return;
           }
           if (!shiftId) throw new Error("Выберите смену из CSV");
-          await window.DriveeAPI.loadShift(shiftId);
+          state.feedLoaded = false;
+          state.loadingFeed = false;
+          state.feed = null;
+          state.orders = [];
+          state.today = null;
           state.lastFeedRenderKey = null;
           state.activeTrip = null;
           state.smart.expired = false;
+          state.smart.empty = true;
           state.smart.currentId = null;
           state.smart.data = null;
           state.smart.displayedIds.clear();
           state.announcedOrderIds.clear();
+          await window.DriveeAPI.loadShift(shiftId);
           state.fatigueSnoozedUntil = 0;
           window.clearTimeout(state.fatigueTimer);
           navigate("orders");
@@ -1360,13 +1597,28 @@
 
     if (els.incomeDetails) {
       els.incomeDetails.addEventListener("click", () => {
-        showToast("Подробности появятся позже");
+        const today = state.today;
+        if (!today) {
+          showToast("Сначала запустите смену, чтобы появились данные");
+          return;
+        }
+        const earnings = today.earnings == null ? "нет данных о доходе" : `${formatInteger(today.earnings)} ₽`;
+        const rides = today.rides == null ? "число поездок неизвестно" : `${today.rides} поездок`;
+        showToast(`За смену: ${earnings}, ${rides}`);
       });
     }
 
     if (els.summaryDetails) {
       els.summaryDetails.addEventListener("click", () => {
-        showToast("Подробности появятся позже");
+        const today = state.today;
+        if (!today) {
+          showToast("Итоги смены пока не загружены");
+          return;
+        }
+        const idle = today.idleMinutes == null
+          ? "время простоя не рассчитывается по имеющимся данным"
+          : `простой ${formatHoursMinutes(today.idleMinutes)}`;
+        showToast(`Работа: ${formatHoursMinutes(today.workMinutes)}, ${idle}`);
       });
     }
 
@@ -1415,6 +1667,16 @@
       els.voiceChips.addEventListener("click", (event) => {
         const chip = event.target.closest("[data-command]");
         if (chip) startVoice(chip.dataset.command);
+      });
+    }
+
+    if (els.voiceManualForm && els.voiceManualInput) {
+      els.voiceManualForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const command = els.voiceManualInput.value.trim();
+        if (!command) return;
+        els.voiceManualInput.value = "";
+        startVoice(command, new Date().toISOString());
       });
     }
 

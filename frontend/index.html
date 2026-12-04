@@ -7,7 +7,7 @@
   <meta name="description" content="Drivee — интерактивный прототип смены водителя: лента заказов, смарт-уведомление, поездка, доходы, итоги смены и голосовой помощник.">
   <title>Drivee — начало смены</title>
   <link rel="stylesheet" href="css/fonts.css">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2396EA27'/%3E%3Crect x='10' y='18' width='44' height='30' rx='9' fill='%23121112'/%3E%3Ccircle cx='24' cy='33' r='7' fill='%23F2FFA6'/%3E%3Ccircle cx='42' cy='33' r='7' fill='%23F2FFA6'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=20261204">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -75,6 +75,16 @@
             <option value="">Загрузка смен…</option>
           </select>
           <p class="csv-diagnostics" id="csv-diagnostics" role="status">Проверяю структуру CSV…</p>
+          <details class="csv-upload">
+            <summary>Загрузить CSV организаторов</summary>
+            <p class="csv-upload__hint">Можно выбрать несколько файлов. Поддерживаются CSV смен, заказов, уведомлений, ставок и статистики зон.</p>
+            <label for="csv-upload-files">Файлы CSV</label>
+            <input id="csv-upload-files" type="file" accept=".csv,text/csv" multiple>
+            <label for="csv-upload-token">Код доступа к загрузке</label>
+            <input id="csv-upload-token" type="password" autocomplete="off" placeholder="DRIVEE_UPLOAD_TOKEN">
+            <button class="btn btn--secondary" type="button" id="csv-upload-submit">Проверить и загрузить</button>
+            <p class="csv-upload__status" id="csv-upload-status" role="status"></p>
+          </details>
         </div>
 
         <div class="start__actions">
@@ -168,6 +178,7 @@
 
           <div class="smart-empty" id="smart-empty" hidden>
             <div class="smart-empty__card">
+              <p class="smart-empty__message" id="smart-empty-message">В этом моменте смены подходящих заказов нет. Попробуйте перейти к следующему временному интервалу или сбросить фильтры.</p>
               <button class="btn btn--primary smart-reset" type="button" id="smart-reset">Сбросить фильтры</button>
             </div>
           </div>
@@ -407,6 +418,12 @@
 
           <p class="voice-state" id="voice-state" aria-live="polite">Нажмите на микрофон</p>
 
+          <form class="voice-manual" id="voice-manual-form">
+            <label class="sr-only" for="voice-manual-input">Текстовая команда</label>
+            <input id="voice-manual-input" type="text" autocomplete="off" placeholder="Или введите команду текстом">
+            <button class="btn btn--primary" type="submit">Отправить</button>
+          </form>
+
           <div class="voice-chips" id="voice-chips">
             <button class="chip" type="button" data-command="Бери">Бери</button>
             <button class="chip" type="button" data-command="Ставь 400">Ставь 400</button>
@@ -430,14 +447,14 @@
             <button class="voice-again" type="button" id="voice-again">Спросить ещё раз</button>
           </div>
 
-          <p class="voice-note">Распознавание речи работает через браузер. Команды и ответы сохраняются в <code>log.csv</code>.</p>
+          <p class="voice-note">Речь распознаётся через Yandex SpeechKit. Команды и ответы сохраняются в <code>log.csv</code>.</p>
         </div>
       </section>
     </div>
 
   </main>
 
-  <script src="js/api.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/api.js?v=20261204-2"></script>
+  <script src="js/app.js?v=20261204-2"></script>
 </body>
 </html>
