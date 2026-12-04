@@ -228,16 +228,18 @@ async def upload_dataset(
     data_dir = get_data_dir()
     data_dir.mkdir(parents=True, exist_ok=True)
     uploaded_names: list[str] = []
-    max_file_bytes = 2 * 1024 * 1024 * 1024
-    max_total_bytes = 4 * 1024 * 1024 * 1024
+    # The organizer feed can exceed 3 GB. Keep staging on the data volume
+    # and hard-link unchanged files to avoid copying multi-gigabyte CSVs.
+    max_file_bytes = 8 * 1024 * 1024 * 1024
+    max_total_bytes = 12 * 1024 * 1024 * 1024
 
-    with tempfile.TemporaryDirectory(prefix="drivee-upload-") as temporary:
+    with tempfile.TemporaryDirectory(prefix=".drivee-upload-", dir=data_dir) as temporary:
         staging = Path(temporary) / "dataset"
         staging.mkdir()
         for filename in allowed_names:
             current = data_dir / filename
             if current.is_file():
-                shutil.copy2(current, staging / filename)
+                os.link(current, staging / filename)
 
         total_bytes = 0
         for upload in files:
@@ -289,11 +291,13 @@ async def upload_dataset(
         backup = Path(temporary) / "backup"
         backup.mkdir()
         replaced: list[str] = []
+        for filename in uploaded_names:
+            active = data_dir / filename
+            if active.exists():
+                os.link(active, backup / filename)
         try:
             for filename in uploaded_names:
                 active = data_dir / filename
-                if active.exists():
-                    shutil.copy2(active, backup / filename)
                 os.replace(staging / filename, active)
                 replaced.append(filename)
         except Exception:
