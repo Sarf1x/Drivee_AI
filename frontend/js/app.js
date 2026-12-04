@@ -1299,7 +1299,7 @@
         for (let i = 0; i < input.length; i += 1) peak = Math.max(peak, Math.abs(input[i]));
         const duration = input.length / actualRate * 1000;
         totalMs += duration;
-        if (peak > 0.018) {
+        if (peak > 0.006) {
           speechStarted = true;
           silenceMs = 0;
         } else if (speechStarted) {
@@ -1327,8 +1327,9 @@
         await cleanup();
         els.voiceSheet.classList.remove("is-listening");
         if (!speechStarted || chunks.length === 0) {
-          els.voiceState.textContent = "Речь не обнаружена";
-          els.voiceSub.textContent = "Скажите команду после сигнала и сделайте короткую паузу.";
+          els.voiceTitle.textContent = "Речь не обнаружена";
+          els.voiceState.textContent = "Микрофон не уловил голос";
+          els.voiceSub.textContent = "Проверьте выбранный микрофон и уровень громкости, затем попробуйте ещё раз.";
           return;
         }
         els.voiceState.textContent = "Отправляю запись в SpeechKit";
@@ -1343,8 +1344,9 @@
           if (!phrase.trim()) throw new Error("SpeechKit не распознал слова. Попробуйте ещё раз.");
           startVoice(phrase, new Date().toISOString());
         } catch (error) {
+          els.voiceTitle.textContent = "Не распознано";
           els.voiceState.textContent = "Не удалось распознать речь";
-          els.voiceSub.textContent = error.message || "Ошибка SpeechKit. Попробуйте ещё раз.";
+          els.voiceSub.textContent = error.message || "Ошибка SpeechKit. Проверьте доступ к API и повторите попытку.";
         }
       };
       state.recognition = {stop: finishRecording, cleanup};
