@@ -685,3 +685,21 @@ def test_trip_completion_rejects_unknown_and_duplicate_orders(tmp_path):
     summary = simulator.shift_summary()
     assert summary["rides"] == 1
     assert summary["earnings"] == 300
+
+
+def test_skip_command_removes_order_from_recommendations(tmp_path):
+    make_data(tmp_path)
+    simulator = ShiftSimulator(data_dir=tmp_path)
+    simulator.load_shift("10")
+    before = simulator.recommendations(record_events=False)["best"]
+    assert before is not None
+
+    result = simulator.command("пропусти")
+    assert result["intent"] == "skip"
+    after = simulator.recommendations(record_events=False)["best"]
+    assert after is None or after["id"] != before["id"]
+
+    state = simulator.state()
+    skipped = next(order for order in state["orders"] if order["id"] == before["id"])
+    assert skipped["filtered"] is True
+    assert skipped["skipped"] is True
