@@ -58,6 +58,10 @@
     startShift: $("#start-shift"),
     shiftSelect: $("#shift-select"),
     csvDiagnostics: $("#csv-diagnostics"),
+    csvUploadFiles: $("#csv-upload-files"),
+    csvUploadToken: $("#csv-upload-token"),
+    csvUploadSubmit: $("#csv-upload-submit"),
+    csvUploadStatus: $("#csv-upload-status"),
     openDetails: $("#open-details"),
     orderList: $("#order-list"),
     feedScroll: $("#feed-scroll"),
@@ -1297,6 +1301,47 @@
   }
 
   function bindEvents() {
+    if (els.csvUploadSubmit) {
+      els.csvUploadSubmit.addEventListener("click", async () => {
+        const files = Array.from(els.csvUploadFiles?.files || []);
+        const token = els.csvUploadToken?.value || "";
+        if (!files.length) {
+          showToast("Сначала выберите CSV-файлы организаторов");
+          return;
+        }
+        if (!token.trim()) {
+          showToast("Введите код доступа к загрузке CSV");
+          return;
+        }
+        els.csvUploadSubmit.disabled = true;
+        if (els.csvUploadStatus) els.csvUploadStatus.textContent = "Проверяю файлы и загружаю…";
+        try {
+          const result = await window.DriveeAPI.uploadDataset(files, token);
+          if (els.csvUploadStatus) {
+            els.csvUploadStatus.textContent = `Загружено: ${(result.uploaded || []).join(", ")}. Выберите смену заново.`;
+          }
+          if (els.csvUploadFiles) els.csvUploadFiles.value = "";
+          if (els.csvUploadToken) els.csvUploadToken.value = "";
+          state.feedLoaded = false;
+          state.feed = null;
+          state.orders = [];
+          state.today = null;
+          state.activeTrip = null;
+          state.lastFeedRenderKey = null;
+          window.clearInterval(state.simulationTimer);
+          state.simulationTimer = null;
+          await loadAvailableShifts();
+          showToast("Новые CSV проверены и подключены");
+        } catch (error) {
+          console.error("CSV upload failed:", error);
+          if (els.csvUploadStatus) els.csvUploadStatus.textContent = error.message || "Не удалось загрузить CSV";
+          showToast(error.message || "Ошибка загрузки CSV");
+        } finally {
+          els.csvUploadSubmit.disabled = false;
+        }
+      });
+    }
+
     if (els.startShift) {
       els.startShift.addEventListener("click", async () => {
         els.startShift.disabled = true;
