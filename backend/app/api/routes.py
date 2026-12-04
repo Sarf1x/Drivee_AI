@@ -693,19 +693,27 @@ class SpeechSynthesisRequest(BaseModel):
 async def speech_synthesize(payload: SpeechSynthesisRequest):
     sdk = _speechkit_client()
     try:
-        from yandex_ai_studio_sdk._speechkit.enums import LoudnessNormalization
-        tts = sdk.speechkit.text_to_speech(
-            voice=os.getenv("YANDEX_TTS_VOICE", "vasily"),
-            role=os.getenv("YANDEX_TTS_ROLE", "sales"),
-            audio_format=sdk.speechkit.AudioFormat.MP3,
-            loudness_normalization=LoudnessNormalization.LUFS,
-        )
+        voice = os.getenv("YANDEX_TTS_VOICE", "vasily").strip()
+        role = os.getenv("YANDEX_TTS_ROLE", "sales").strip()
+        # vasily/sales belongs to Yandex LiveTTS, not the general voice family.
+        # Passing the model explicitly prevents an InvalidArgument 502 response.
+        tts_options = {
+            "voice": voice,
+            "role": role,
+            "audio_format": sdk.speechkit.AudioFormat.MP3,
+            "loudness_normalization": "LUFS",
+        }
+        if voice in {"vasily", "sergey", "denis", "irina", "sofia", "vera"}:
+            tts_options["model"] = "livetts"
+        tts = sdk.speechkit.text_to_speech(**tts_options)
         result = await asyncio.to_thread(tts.run, payload.text, timeout=45)
+        if not getattr(result, "data", None):
+            raise RuntimeError("SpeechKit вернул пустой аудиофайл")
     except HTTPException:
         raise
     except Exception as error:
         logger.exception("Yandex SpeechKit synthesis failed")
-        raise HTTPException(status_code=502, detail="SpeechKit не смог озвучить ответ.") from error
+        raise HTTPException(status_code=502, detail=f"SpeechKit TTS: {type(error).__name__}. Подробности есть в журнале backend.") from error
     return Response(content=result.data, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
 
