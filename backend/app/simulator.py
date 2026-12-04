@@ -68,6 +68,7 @@ class ShiftSimulator:
         self.announced_orders: set[str] = set()
         self.recommended_orders: set[str] = set()
         self.accepted_order_ids: set[str] = set()
+        self.skipped_order_ids: set[str] = set()
         self._available_shifts_cache_key: tuple[int, ...] | None = None
         self._available_shifts_cache: list[dict[str, Any]] | None = None
         self.historical_bids = pd.DataFrame(columns=["bid_ts", "bid_price", "source"])
@@ -575,7 +576,8 @@ class ShiftSimulator:
             for index, order_id in enumerate(ids):
                 item = self._payload(order_id, pickups[index] if index < len(pickups) else None)
                 if item:
-                    item["filtered"] = self._filtered(item)
+                    item["filtered"] = self._filtered(item) or self._normalize_id(order_id) in self.skipped_order_ids
+                    item["skipped"] = self._normalize_id(order_id) in self.skipped_order_ids
                     orders.append(item)
             smart = self.frames["smart"]
             notification = None
@@ -589,7 +591,8 @@ class ShiftSimulator:
                         if notification_price is not None:
                             notification["passengerPrice"] = notification_price
                         notification["driverZone"] = self._number(row.get("driver_zone"))
-                        notification["filtered"] = self._filtered(notification)
+                        notification["skipped"] = self._normalize_id(notification["id"]) in self.skipped_order_ids
+                        notification["filtered"] = self._filtered(notification) or notification["skipped"]
                         sent = row["sent_ts"].to_pydatetime()
                         notification["sentAt"] = sent.strftime("%Y-%m-%d %H:%M:%S")
                         notification["ttlSeconds"] = max(0, 6 - int((self.clock - sent).total_seconds()))
@@ -646,7 +649,7 @@ class ShiftSimulator:
                     "estimatedRubPerMinute": score["price_per_min"],
                     "totalDistanceKm": score["total_distance_km"],
                     "totalTimeMinutes": score["total_time_min"],
-                    "recommend": category in {"Хорошая", "Высокая"} and not order["filtered"]
+                    "recommend": category in {"Хорошая", "Высокая"} and not order["filtered"] and order_id not in self.skipped_order_ids and order_id not in self.accepted_order_ids
                 }
                 ranked.append(recommendation)
             ranked.sort(key=lambda item: item["score"], reverse=True)
@@ -857,6 +860,7 @@ class ShiftSimulator:
                     target = best or top_order
                     order_id = str(target["id"])
                     self.recommended_orders.add(order_id)
+                    self.skipped_order_ids.add(self._normalize_id(order_id))
                     answer = "Понял. Заказ пропущен."
                     intent = "skip"
                 else:
@@ -890,6 +894,7 @@ class ShiftSimulator:
                 self.recommended_orders.add(order_id)
                 if intent == "accept":
                     self.accepted_order_ids.add(self._normalize_id(order_id))
+                    self.skipped_order_ids.discard(self._normalize_id(order_id))
                 else:
                     self.accepted_order_ids.discard(self._normalize_id(order_id))
 
