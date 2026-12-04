@@ -207,6 +207,7 @@ async def upload_dataset(
     files: list[UploadFile] = File(...),
     x_upload_token: str | None = Header(default=None, alias="X-Upload-Token"),
 ):
+    global simulator
     configured_token = os.getenv("DRIVEE_UPLOAD_TOKEN", "").strip()
     if not configured_token:
         raise HTTPException(status_code=503, detail="Загрузка CSV отключена: задайте DRIVEE_UPLOAD_TOKEN в backend/.env.")
@@ -295,12 +296,27 @@ async def upload_dataset(
             active = data_dir / filename
             if active.exists():
                 os.link(active, backup / filename)
+
+        previous_simulator = simulator
+        previous_stats = engine.stats
+        previous_distances = engine.distances
         try:
             for filename in uploaded_names:
                 active = data_dir / filename
                 os.replace(staging / filename, active)
                 replaced.append(filename)
-        except Exception:
+
+            # Rebuild every runtime consumer before committing the new dataset.
+            # If analytics or simulator initialization fails, restore the old files.
+            candidate_simulator = ShiftSimulator(data_dir=data_dir)
+            refreshed_engine = load_engine()
+            simulator = candidate_simulator
+            engine.stats = refreshed_engine.stats
+            engine.distances = refreshed_engine.distances
+        except Exception as error:
+            simulator = previous_simulator
+            engine.stats = previous_stats
+            engine.distances = previous_distances
             for filename in reversed(replaced):
                 active = data_dir / filename
                 previous = backup / filename
@@ -308,17 +324,14 @@ async def upload_dataset(
                     os.replace(previous, active)
                 else:
                     active.unlink(missing_ok=True)
-            raise
+            raise HTTPException(
+                status_code=422,
+                detail=f"Новые CSV не удалось подключить к приложению; прежние данные восстановлены: {error}",
+            ) from error
 
     cache_dir = Path(os.getenv("DRIVEE_CACHE_DIR", str(data_dir / ".drivee_cache"))).expanduser()
     if cache_dir.is_dir():
         shutil.rmtree(cache_dir, ignore_errors=True)
-
-    global simulator
-    simulator = ShiftSimulator(data_dir=data_dir)
-    refreshed_engine = load_engine()
-    engine.stats = refreshed_engine.stats
-    engine.distances = refreshed_engine.distances
 
     return {
         "status": "success",
