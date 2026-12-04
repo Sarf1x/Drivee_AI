@@ -73,6 +73,30 @@
       return request("/api/simulator/diagnostics");
     },
 
+    async uploadDataset(files, token) {
+      const form = new FormData();
+      Array.from(files || []).forEach(file => form.append("files", file, file.name));
+      const response = await fetch(`${API_BASE}/api/dataset/upload`, {
+        method: "POST",
+        headers: {"X-Upload-Token": String(token || "")},
+        body: form
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const detail = data.detail;
+        const message = typeof detail === "string"
+          ? detail
+          : detail?.message || JSON.stringify(detail || `Ошибка сервера: ${response.status}`);
+        throw new Error(message);
+      }
+      currentState = null;
+      currentRecommendations = null;
+      loadedShift = null;
+      acceptedOrders.clear();
+      revealedOrders.clear();
+      return data;
+    },
+
     async aiStatus() {
       return request("/api/assistant/status");
     },
