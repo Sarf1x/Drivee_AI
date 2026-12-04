@@ -1111,6 +1111,33 @@
     els.voiceAnswerText.textContent = "";
   }
 
+  function assistantAnswerText(value) {
+    if (typeof value === "string") return value.trim();
+    if (value === null || value === undefined) return "";
+    if (typeof value === "number" || typeof value === "boolean") return String(value);
+    if (Array.isArray(value)) {
+      return value.map(assistantAnswerText).filter(Boolean).join("\\n");
+    }
+    if (typeof value === "object") {
+      for (const key of ["text", "answer", "message", "content", "output_text", "response"]) {
+        if (value[key] !== undefined && value[key] !== value) {
+          const candidate = assistantAnswerText(value[key]);
+          if (candidate) return candidate;
+        }
+      }
+      if (Array.isArray(value.output)) {
+        const output = assistantAnswerText(value.output);
+        if (output) return output;
+      }
+      try {
+        return JSON.stringify(value, null, 2);
+      } catch (error) {
+        return "Получен ответ в неподдерживаемом формате.";
+      }
+    }
+    return "";
+  }
+
   async function startVoice(command, realTs) {
     if (state.voiceBusy) return;
 
@@ -1150,7 +1177,7 @@
     els.voiceTitle.textContent = "Готово";
     els.voiceSub.textContent = "Ответ сформирован.";
     els.voiceState.textContent = "Команда обработана";
-    els.voiceAnswerText.textContent = answer.text || "Нет ответа.";
+    els.voiceAnswerText.textContent = assistantAnswerText(answer?.text ?? answer?.answer ?? answer) || "ИИ не вернул текстовый ответ.";
     els.voiceOpenSmart.hidden = answer.intent !== "filter";
     els.voiceResult.hidden = false;
     state.voiceBusy = false;
