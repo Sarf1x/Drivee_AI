@@ -1,19 +1,24 @@
+import hmac
 import logging
 import os
+import shutil
+import tempfile
 import threading
 import time
 from datetime import datetime
+from pathlib import Path
 
 import pandas as pd
 from collections import defaultdict, deque
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, File, Header, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from app.ai_client import ai_status, ask_ai, interpret_driver_command
-from app.analytics import engine
-from app.dataset_loader import DatasetLoader
+from app.analytics import engine, load_engine
+from app.dataset_loader import DATASET_FILES, DatasetLoader
+from app.csv_runtime import get_data_dir
 from app.simulator import ShiftSimulator
 
 router = APIRouter()
@@ -195,6 +200,129 @@ class AdvanceRequest(BaseModel):
 class CommandRequest(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
     real_ts: str | None = Field(default=None, max_length=64)
+
+
+@router.post("/dataset/upload")
+async def upload_dataset(
+    files: list[UploadFile] = File(...),
+    x_upload_token: str | None = Header(default=None, alias="X-Upload-Token"),
+):
+    configured_token = os.getenv("DRIVEE_UPLOAD_TOKEN", "").strip()
+    if not configured_token:
+        raise HTTPException(status_code=503, detail="Загрузка CSV отключена: задайте DRIVEE_UPLOAD_TOKEN в backend/.env.")
+    if not x_upload_token or not hmac.compare_digest(x_upload_token, configured_token):
+        raise HTTPException(status_code=401, detail="Неверный токен загрузки.")
+
+    allowed_names = set(DATASET_FILES)
+    if not files:
+        raise HTTPException(status_code=400, detail="Выберите хотя бы один CSV-файл.")
+    names = [Path(item.filename or "").name for item in files]
+    if any(name not in allowed_names for name in names):
+        raise HTTPException(
+            status_code=400,
+            detail="Разрешены только известные файлы: " + ", ".join(sorted(allowed_names)),
+        )
+    if len(names) != len(set(names)):
+        raise HTTPException(status_code=400, detail="В одной загрузке обнаружены файлы с повторяющимися именами.")
+
+    data_dir = get_data_dir()
+    data_dir.mkdir(parents=True, exist_ok=True)
+    uploaded_names: list[str] = []
+    max_file_bytes = 2 * 1024 * 1024 * 1024
+    max_total_bytes = 4 * 1024 * 1024 * 1024
+
+    with tempfile.TemporaryDirectory(prefix="drivee-upload-") as temporary:
+        staging = Path(temporary) / "dataset"
+        staging.mkdir()
+        for filename in allowed_names:
+            current = data_dir / filename
+            if current.is_file():
+                shutil.copy2(current, staging / filename)
+
+        total_bytes = 0
+        for upload in files:
+            filename = Path(upload.filename or "").name
+            destination = staging / filename
+            size = 0
+            try:
+                with destination.open("wb") as target:
+                    while chunk := await upload.read(1024 * 1024):
+                        size += len(chunk)
+                        total_bytes += len(chunk)
+                        if size > max_file_bytes or total_bytes > max_total_bytes:
+                            raise HTTPException(status_code=413, detail="Размер CSV превышает допустимый лимит загрузки.")
+                        target.write(chunk)
+            finally:
+                await upload.close()
+            if size == 0:
+                raise HTTPException(status_code=400, detail=f"Файл {filename} пуст.")
+            uploaded_names.append(filename)
+
+        validation = DatasetLoader(staging).diagnostics()
+        if not validation["ready_for_simulator"]:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "message": "Набор CSV не прошёл проверку. Текущие данные не изменены.",
+                    "errors": validation["errors"],
+                    "warnings": validation["warnings"],
+                    "checks": validation["checks"],
+                },
+            )
+
+        # Parse every supplied CSV fully before touching the active dataset.
+        for filename in uploaded_names:
+            try:
+                for _ in pd.read_csv(
+                    staging / filename,
+                    encoding=DatasetLoader(staging).inspect_file(filename).get("encoding") or "utf-8",
+                    chunksize=100_000,
+                    low_memory=False,
+                ):
+                    pass
+            except Exception as error:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Файл {filename} повреждён или имеет неверный формат: {error}",
+                ) from error
+
+        backup = Path(temporary) / "backup"
+        backup.mkdir()
+        replaced: list[str] = []
+        try:
+            for filename in uploaded_names:
+                active = data_dir / filename
+                if active.exists():
+                    shutil.copy2(active, backup / filename)
+                os.replace(staging / filename, active)
+                replaced.append(filename)
+        except Exception:
+            for filename in reversed(replaced):
+                active = data_dir / filename
+                previous = backup / filename
+                if previous.exists():
+                    os.replace(previous, active)
+                else:
+                    active.unlink(missing_ok=True)
+            raise
+
+    cache_dir = Path(os.getenv("DRIVEE_CACHE_DIR", str(data_dir / ".drivee_cache"))).expanduser()
+    if cache_dir.is_dir():
+        shutil.rmtree(cache_dir, ignore_errors=True)
+
+    global simulator
+    simulator = ShiftSimulator(data_dir=data_dir)
+    refreshed_engine = load_engine()
+    engine.stats = refreshed_engine.stats
+    engine.distances = refreshed_engine.distances
+
+    return {
+        "status": "success",
+        "uploaded": uploaded_names,
+        "data_dir": str(data_dir),
+        "diagnostics": simulator.diagnostics(),
+        "message": "CSV проверены и подключены. Кэш обновлён; выберите смену заново.",
+    }
 
 
 @router.get("/dataset/diagnostics")
