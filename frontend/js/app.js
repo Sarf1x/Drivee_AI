@@ -1251,6 +1251,11 @@
             ? "Yandex AI: ключ и Folder ID найдены; доступность API проверится при первом запросе."
             : "Yandex AI: добавьте YANDEX_API_KEY и YANDEX_FOLDER_ID в backend/.env."
         );
+        messages.push(
+          diagnostics.upload_enabled
+            ? "Загрузка CSV организаторов включена."
+            : "Загрузка CSV отключена: задайте DRIVEE_UPLOAD_TOKEN в backend/.env."
+        );
         els.csvDiagnostics.dataset.status = diagnostics.ready
           ? diagnostics.recommendations_ready && aiStatus?.configured ? "success" : "warning"
           : "error";
