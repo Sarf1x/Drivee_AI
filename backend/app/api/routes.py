@@ -663,7 +663,8 @@ async def speech_recognize(request: Request):
             model="general",
             language_codes="ru-RU",
         )
-        result = await asyncio.to_thread(stt.run, audio, timeout=45)
+        operation = await asyncio.to_thread(stt.run_deferred, audio, timeout=60)
+        result = await asyncio.to_thread(operation.wait)
         text = _speechkit_text(result)
     except HTTPException:
         raise
