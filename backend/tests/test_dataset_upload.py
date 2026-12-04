@@ -14,7 +14,7 @@ def test_csv_upload_requires_configured_token(monkeypatch, tmp_path):
 
     response = client.post(
         "/api/dataset/upload",
-        files=[("files", ("feed_snapshots.csv", "shift_id,driver_id,ts\\n1,2,2026-12-01 10:00:00\\n", "text/csv"))],
+        files=[("files", ("feed_snapshots.csv", "shift_id,driver_id,ts\n1,2,2026-12-01 10:00:00\n", "text/csv"))],
     )
 
     assert response.status_code == 401
@@ -25,17 +25,17 @@ def test_invalid_csv_upload_does_not_replace_active_dataset(monkeypatch, tmp_pat
     monkeypatch.setenv("DRIVEE_UPLOAD_TOKEN", "test-upload-token")
     monkeypatch.setattr(routes, "get_data_dir", lambda: tmp_path)
     (tmp_path / "feed_snapshots.csv").write_text(
-        "shift_id,driver_id,ts\\nold,2,2026-12-01 10:00:00\\n", encoding="utf-8"
+        "shift_id,driver_id,ts\nold,2,2026-12-01 10:00:00\n", encoding="utf-8"
     )
-    (tmp_path / "orders.csv").write_text("order_id\\nold-order\\n", encoding="utf-8")
+    (tmp_path / "orders.csv").write_text("order_id\nold-order\n", encoding="utf-8")
     client = TestClient(app)
 
     response = client.post(
         "/api/dataset/upload",
         headers={"X-Upload-Token": "test-upload-token"},
         files=[
-            ("files", ("feed_snapshots.csv", "shift_id,ts\\n1,2026-12-01 10:00:00\\n", "text/csv")),
-            ("files", ("orders.csv", "order_id\\nnew-order\\n", "text/csv")),
+            ("files", ("feed_snapshots.csv", "shift_id,ts\n1,2026-12-01 10:00:00\n", "text/csv")),
+            ("files", ("orders.csv", "order_id\nnew-order\n", "text/csv")),
         ],
     )
 
@@ -61,8 +61,8 @@ def test_valid_csv_upload_replaces_dataset_and_refreshes_runtime(monkeypatch, tm
         "/api/dataset/upload",
         headers={"X-Upload-Token": "test-upload-token"},
         files=[
-            ("files", ("feed_snapshots.csv", "shift_id,driver_id,ts\\nnew,2,2026-12-01 10:00:00\\n", "text/csv")),
-            ("files", ("orders.csv", "order_id\\nnew-order\\n", "text/csv")),
+            ("files", ("feed_snapshots.csv", "shift_id,driver_id,ts\nnew,2,2026-12-01 10:00:00\n", "text/csv")),
+            ("files", ("orders.csv", "order_id\nnew-order\n", "text/csv")),
         ],
     )
 
