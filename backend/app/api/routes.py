@@ -133,7 +133,7 @@ def _build_driver_ai_input(message: str) -> str:
             if "slot_start" in stats.columns:
                 slots = pd.to_datetime(stats["slot_start"], errors="coerce")
                 if simulator.clock is not None:
-                    completed_slot = simulator.clock.floor("15min") - pd.Timedelta(minutes=15)
+                    completed_slot = pd.Timestamp(simulator.clock).floor("15min") - pd.Timedelta(minutes=15)
                     eligible = stats[slots <= completed_slot]
                     if eligible.empty:
                         stats = eligible
